@@ -151,7 +151,7 @@ class ProductGallery(models.Model):
 		verbose_name_plural = "Галерея товара"
 
 	def __str__(self):
-		return f"{self.product} - {self.id}"
+		return f"Фото #{self.id} (product_id={self.product_id})"
 
 
 

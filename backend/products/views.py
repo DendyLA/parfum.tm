@@ -115,6 +115,13 @@ from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 from products.models import Product
+from django.utils.text import slugify
+from rest_framework.views import APIView
+from rest_framework.response import Response
+from rest_framework.permissions import IsAuthenticated
+from products.models import Product
+
+
 class ProductImportView(APIView):
     """
     Принимает массив товаров от склада в формате:
@@ -144,7 +151,7 @@ class ProductImportView(APIView):
         results = []
 
         for item in rows:
-            barcode = item.get("barcode") or item.get("code")  # если barcode пустой, можно использовать code
+            barcode = item.get("barcode") or item.get("code")
             name = item.get("name")
             count_goods = item.get("count_goods")
             price = item.get("price")
@@ -157,18 +164,15 @@ class ProductImportView(APIView):
                 if discount_price is not None:
                     discount_price = float(str(discount_price).replace(",", "."))
             except (ValueError, TypeError):
-                results.append({"barcode": barcode, "error": "Неправильный формат числовых полей"})
+                results.append({"barcode": barcode, "name": name, "error": "Неправильный формат числовых полей"})
                 continue
-            
 
             if discount_price in (0, price):
                 discount_price = None
-                    
-            if not barcode or not name or count_goods is None or price is None:
-                results.append({"barcode": barcode, "error": "Поля barcode, name, count_goods и price обязательны"})
-                continue
 
-            # name = name[:50]
+            if not barcode or not name or count_goods is None or price is None:
+                results.append({"barcode": barcode, "name": name, "error": "Поля barcode/code, name, count_goods и price обязательны"})
+                continue
 
             try:
                 product = Product.objects.get(barcode=barcode)
@@ -204,127 +208,501 @@ class ProductImportView(APIView):
                 results.append({"barcode": barcode, "created": False, "product_id": product.id})
 
             except Product.DoesNotExist:
-                product = Product(
-                    barcode=barcode,
-                    count=count_goods,
-                    price=price,
-                    discount_price=discount_price
-                )
-                product.save()
-                product.set_current_language("ru")
-                product.name = name
+                try:
+                    product = Product(
+                        barcode=barcode,
+                        count=count_goods,
+                        price=price,
+                        discount_price=discount_price
+                    )
+                    product.save()
+                    product.set_current_language("ru")
+                    product.name = name
 
-                base_slug = slugify(name)[:45]
-                slug = base_slug
-                counter = 1
-                while Product.objects.filter(slug=slug).exclude(pk=product.pk).exists():
-                    slug = f"{base_slug}-{counter}"
-                    counter += 1
-                product.slug = slug
-                product.save()
+                    base_slug = slugify(name)[:45]
+                    slug = base_slug
+                    counter = 1
+                    while Product.objects.filter(slug=slug).exclude(pk=product.pk).exists():
+                        slug = f"{base_slug}-{counter}"
+                        counter += 1
+                    product.slug = slug
+                    product.save()
 
-                results.append({"barcode": barcode, "created": True, "product_id": product.id})
+                    results.append({"barcode": barcode, "created": True, "product_id": product.id})
+
+                except Exception as e:
+                    results.append({"barcode": barcode, "name": name, "error": f"Ошибка при создании: {str(e)}"})
+                    continue
+
+            except Exception as e:
+                results.append({"barcode": barcode, "name": name, "error": f"Ошибка при обновлении: {str(e)}"})
+                continue
 
         return Response({"results": results}, status=200)
 
-
 from django.contrib.postgres.search import TrigramSimilarity, TrigramWordSimilarity
-from django.db.models import Q, Max
+from django.db.models import Q
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework.permissions import AllowAny
+from transliterate import translit
+
+
+WORD_MAP = {
+    # артикли и предлоги
+    'зе': 'the',
+    'де': 'de',
+    'ла': 'la',
+    'ле': 'le',
+    'ди': 'di',
+    'дю': 'du',
+    'дэ': 'de',
+    'эль': 'el',
+    'вэ': 've',
+    'ван': 'van',
+    'фон': 'von',
+
+    # популярные бренды косметики и парфюма
+    'шанель': 'chanel',
+    'диор': 'dior',
+    'гуччи': 'gucci',
+    'гучи': 'gucci',
+    'армани': 'armani',
+    'версаче': 'versace',
+    'версача': 'versace',
+    'живанши': 'givenchy',
+    'живанши': 'givenchy',
+    'живанши': 'givenchy',
+    'ланком': 'lancome',
+    'ланкоме': 'lancome',
+    'лореаль': 'loreal',
+    'лорель': 'loreal',
+    'лореал': 'loreal',
+    'мейбелин': 'maybelline',
+    'мейбиллин': 'maybelline',
+    'мейбеллин': 'maybelline',
+    'майбелин': 'maybelline',
+    'ревлон': 'revlon',
+    'макс фактор': 'max factor',
+    'макс': 'max',
+    'найки': 'nike',
+    'найк': 'nike',
+    'буржуа': 'bourjois',
+    'буржуэ': 'bourjois',
+    'кларанс': 'clarins',
+    'клэранс': 'clarins',
+    'клинск': 'clinique',
+    'клиник': 'clinique',
+    'клинике': 'clinique',
+    'эсте лаудер': 'estee lauder',
+    'эсте': 'estee',
+    'лаудер': 'lauder',
+    'хуго босс': 'hugo boss',
+    'хьюго босс': 'hugo boss',
+    'хуго': 'hugo',
+    'хьюго': 'hugo',
+    'босс': 'boss',
+    'бос': 'boss',
+    'нина ричи': 'nina ricci',
+    'нина': 'nina',
+    'ричи': 'ricci',
+    'пако рабан': 'paco rabanne',
+    'пако': 'paco',
+    'рабан': 'rabanne',
+    'рабанн': 'rabanne',
+    'кензо': 'kenzo',
+    'кенцо': 'kenzo',
+    'исси мияке': 'issey miyake',
+    'исси': 'issey',
+    'мияке': 'miyake',
+    'миякэ': 'miyake',
+    'живлюш': 'givenchy',
+    'монблан': 'mont blanc',
+    'монт блан': 'mont blanc',
+    'картье': 'cartier',
+    'картьер': 'cartier',
+    'булгари': 'bvlgari',
+    'булгари': 'bulgari',
+    'бвлгари': 'bvlgari',
+    'балгари': 'bvlgari',
+    'бальгари': 'bvlgari',
+    'герлен': 'guerlain',
+    'герлан': 'guerlain',
+    'гэрлен': 'guerlain',
+    'роша': 'rochas',
+    'рошас': 'rochas',
+    'живанши': 'givenchy',
+    'нарцисо родригес': 'narciso rodriguez',
+    'нарцисо': 'narciso',
+    'родригес': 'rodriguez',
+    'каролина херрера': 'carolina herrera',
+    'каролина': 'carolina',
+    'херрера': 'herrera',
+    'эррера': 'herrera',
+    'валентино': 'valentino',
+    'валентин': 'valentino',
+    'тьерри мюглер': 'thierry mugler',
+    'тьерри': 'thierry',
+    'мюглер': 'mugler',
+    'мюглэр': 'mugler',
+    'ив сен лоран': 'yves saint laurent',
+    'ив': 'yves',
+    'сен лоран': 'saint laurent',
+    'ив сен': 'yves saint',
+    'лоран': 'laurent',
+    'ипсл': 'ysl',
+    'ысл': 'ysl',
+    'дольче': 'dolce',
+    'габбана': 'gabbana',
+    'дольче габбана': 'dolce gabbana',
+    'дольчегабана': 'dolce gabbana',
+    'дэвидофф': 'davidoff',
+    'давидоф': 'davidoff',
+    'давидофф': 'davidoff',
+    'дэвидоф': 'davidoff',
+    'бурберри': 'burberry',
+    'барберри': 'burberry',
+    'барбери': 'burberry',
+    'бурбери': 'burberry',
+    'трусарди': 'trussardi',
+    'труссарди': 'trussardi',
+    'феррагамо': 'ferragamo',
+    'сальватор': 'salvatore',
+    'сальваторе': 'salvatore',
+    'сальваторе феррагамо': 'salvatore ferragamo',
+    'балансиага': 'balenciaga',
+    'баленсиага': 'balenciaga',
+    'баленциага': 'balenciaga',
+    'джанни версаче': 'gianni versace',
+    'джанни': 'gianni',
+    'пуччи': 'pucci',
+    'эмилио пуччи': 'emilio pucci',
+    'лакост': 'lacoste',
+    'лакосте': 'lacoste',
+    'ральф лорен': 'ralph lauren',
+    'ральф': 'ralph',
+    'лорен': 'lauren',
+    'кельвин кляйн': 'calvin klein',
+    'кэлвин кляйн': 'calvin klein',
+    'кэлвин': 'calvin',
+    'кельвин': 'calvin',
+    'кляйн': 'klein',
+    'томми хилфигер': 'tommy hilfiger',
+    'томми': 'tommy',
+    'хилфигер': 'hilfiger',
+    'хилфайгер': 'hilfiger',
+    'виктория бекхэм': 'victoria beckham',
+    'виктория': 'victoria',
+    'бекхэм': 'beckham',
+    'биотерм': 'biotherm',
+    'байотерм': 'biotherm',
+    'виши': 'vichy',
+    'вичи': 'vichy',
+    'лярош позэ': 'la roche posay',
+    'ля рош позэ': 'la roche posay',
+    'ла рош позэ': 'la roche posay',
+    'рош позэ': 'roche posay',
+    'позэ': 'posay',
+    'нивеа': 'nivea',
+    'нивея': 'nivea',
+    'нивиа': 'nivea',
+    'гарньер': 'garnier',
+    'гарниер': 'garnier',
+    'гарнье': 'garnier',
+    'авен': 'avene',
+    'авен': 'avène',
+    'юриаж': 'uriage',
+    'урьяж': 'uriage',
+    'урияж': 'uriage',
+    'кьел': 'kiehl',
+    'килс': 'kiehl',
+    'килз': 'kiehls',
+    'нюкс': 'nuxe',
+    'нукс': 'nuxe',
+    'роже гале': 'roger gallet',
+    'роже': 'roger',
+    'гале': 'gallet',
+    'элизабет арден': 'elizabeth arden',
+    'элизабет': 'elizabeth',
+    'арден': 'arden',
+    'хелена рубинштейн': 'helena rubinstein',
+    'хелена': 'helena',
+    'рубинштейн': 'rubinstein',
+    'живот': 'givenchy',
+    'льюи виттон': 'louis vuitton',
+    'луи виттон': 'louis vuitton',
+    'луи': 'louis',
+    'виттон': 'vuitton',
+    'витон': 'vuitton',
+    'джо малон': 'jo malone',
+    'джо': 'jo',
+    'малон': 'malone',
+    'крид': 'creed',
+    'крэд': 'creed',
+    'том форд': 'tom ford',
+    'том': 'tom',
+    'форд': 'ford',
+    'диптик': 'diptyque',
+    'диптих': 'diptyque',
+    'серж лютан': 'serge lutens',
+    'серж': 'serge',
+    'лютан': 'lutens',
+    'анник гуталь': 'annick goutal',
+    'анник': 'annick',
+    'гуталь': 'goutal',
+    'гуэталь': 'goutal',
+    'зе' : 'the',
+    'акт': 'act',
+	'ак': 'ac',
+	'акте': 'act',
+	'зе ак': 'the ac',
+	'зе акт': 'the act',
+	'зе акте': 'the act',
+}
+
+
+def transliterate_query(query):
+	query = query.strip()
+	variants = [query]
+
+	# транслит ru → lat
+	try:
+		lat = translit(query, 'ru', reversed=True)
+		if lat != query:
+			variants.append(lat)
+	except:
+		pass
+
+	# транслит lat → ru
+	try:
+		ru = translit(query, 'ru')
+		if ru != query:
+			variants.append(ru)
+	except:
+		pass
+
+    # замена слов по словарю
+	words = query.lower().split()
+	mapped_words = [WORD_MAP.get(w, w) for w in words]
+	if mapped_words != words:
+		mapped = ' '.join(mapped_words)
+		variants.append(mapped)
+		try:
+			lat2 = translit(mapped, 'ru', reversed=True)
+			if lat2 not in variants:
+				variants.append(lat2)
+		except:
+			pass
+
+    # замена многословных фраз из словаря
+	query_lower = query.lower()
+	for key, value in WORD_MAP.items():
+		if ' ' in key and key in query_lower:
+			replaced = query_lower.replace(key, value)
+			if replaced not in variants:
+				variants.append(replaced)
+				try:
+					lat3 = translit(replaced, 'ru', reversed=True)
+					if lat3 not in variants:
+						variants.append(lat3)
+				except:
+					pass
+
+	return list(set(v.strip() for v in variants if v and v.strip()))
 
 
 class GlobalSearchView(APIView):
-    permission_classes = [AllowAny]
+	permission_classes = [AllowAny]
 
-    def get(self, request):
-        query = (request.GET.get("q") or request.GET.get("search") or "").strip()
-        limit = int(request.GET.get("limit", 3))
-        if not query:
-            return Response({"products": [], "categories": [], "brands": []})
+	MIN_QUERY_LENGTH = 3
 
-        words = query.lower().split()
-        first_word = words[0]  # "hgo" → ищем по первому слову тоже
+	def get(self, request):
+		query = (request.GET.get("q") or request.GET.get("search") or "").strip()
+		limit = int(request.GET.get("limit", 3))
 
-        # ========================
-        #   ПРОДУКТЫ
-        # ========================
-        products_qs = Product.objects.language(None)
+		# 🚨 защита от поиска по 1 символу
+		if not query or len(query.replace(' ', '')) < self.MIN_QUERY_LENGTH:
+			return Response({
+				"products": [],
+				"categories": [],
+				"brands": []
+			})
 
-        # 1️⃣ Точные совпадения (icontains по любому слову)
-        q_exact = Q()
-        for word in words:
-            q_exact |= Q(translations__name__icontains=word)
-        exact_products = products_qs.filter(q_exact).distinct()
+		all_variants = transliterate_query(query)
 
-        # 2️⃣ Триграм по полному запросу
-        if not exact_products.exists():
-            exact_products = products_qs.annotate(
-                similarity=TrigramSimilarity('translations__name', query)
-            ).filter(similarity__gt=0.15).order_by('-similarity')
+		# ========================
+		# PRODUCTS
+		# ========================
+		def search_products():
+			qs = Product.objects.language(None)
 
-        # 3️⃣ Fuzzy по первому слову — ловит "hgo" → "hugo"
-        if not exact_products.exists():
-            exact_products = products_qs.annotate(
-                similarity=TrigramWordSimilarity(first_word, 'translations__name')
-            ).filter(similarity__gt=0.3).order_by('-similarity')
+			# AND поиск
+			for variant in all_variants:
+				words = variant.lower().split()
 
-        exact_products = exact_products[:limit]
+				q = Q()
+				for word in words:
+					q &= Q(translations__name__icontains=word)
 
-        # ========================
-        #   БРЕНДЫ
-        # ========================
-        brands_qs = Brand.objects.all()
+				results = list(
+					qs.filter(q)
+					.distinct()[:limit]
+				)
 
-        q_brand_exact = Q()
-        for word in words:
-            q_brand_exact |= Q(name__icontains=word)
-        exact_brands = brands_qs.filter(q_brand_exact).distinct()
+				if results:
+					return results
 
-        if not exact_brands.exists():
-            exact_brands = brands_qs.annotate(
-                similarity=TrigramSimilarity('name', query)
-            ).filter(similarity__gt=0.15).order_by('-similarity')
+			# OR fallback
+			for variant in all_variants:
+				words = [w for w in variant.lower().split() if len(w) > 3]  # только слова длиннее 3 символов
+				if not words:
+					continue
+				q = Q()
+				for word in words:
+					q |= Q(translations__name__icontains=word)
+				results = list(qs.filter(q).distinct()[:limit])
+				if results:
+					return results
 
-        # Fuzzy по первому слову
-        if not exact_brands.exists():
-            exact_brands = brands_qs.annotate(
-                similarity=TrigramWordSimilarity(first_word, 'name')
-            ).filter(similarity__gt=0.3).order_by('-similarity')
+			return []
 
-        exact_brands = exact_brands[:limit]
+		# ========================
+		# BRANDS
+		# ========================
+		def search_brands():
+			qs = Brand.objects.all()
 
-        # ========================
-        #   КАТЕГОРИИ
-        # ========================
-        categories_qs = Category.objects.annotate(
-            similarity=TrigramSimilarity('translations__name', query)
-        ).filter(similarity__gt=0.15).order_by('-similarity')
+			# AND поиск
+			for variant in all_variants:
+				words = variant.lower().split()
 
-        # Fuzzy fallback для категорий
-        if not categories_qs.exists():
-            categories_qs = Category.objects.annotate(
-                similarity=TrigramWordSimilarity(first_word, 'translations__name')
-            ).filter(similarity__gt=0.3).order_by('-similarity')
+				q = Q()
+				for word in words:
+					q &= Q(name__icontains=word)
 
-        parents = categories_qs.filter(parent__isnull=True)
-        if not parents.exists():
-            parents = Category.objects.filter(id__in=categories_qs.values("parent"))
+				results = list(
+					qs.filter(q)
+					.distinct()[:limit]
+				)
 
-        children = Category.objects.filter(parent__in=parents)
-        categories_final = []
-        for parent in parents[:limit]:
-            parent_children = children.filter(parent=parent)[:limit]
-            parent_data = CategorySerializer(parent).data
-            parent_data["children"] = CategorySerializer(parent_children, many=True).data
-            categories_final.append(parent_data)
+				if results:
+					return results
 
-        return Response({
-            "products": ProductSerializer(exact_products, many=True, context={"request": request}).data,
-            "categories": categories_final,
-            "brands": BrandSerializer(exact_brands, many=True, context={"request": request}).data,
-        })
+			# OR fallback
+			for variant in all_variants:
+				words = [w for w in variant.lower().split() if len(w) > 3]  # только слова длиннее 3 символов
+				if not words:
+					continue
+				q = Q()
+				for word in words:
+					q |= Q(translations__name__icontains=word)
+				results = list(qs.filter(q).distinct()[:limit])
+				if results:
+					return results
+
+			return []
+
+		# ========================
+		# CATEGORIES
+		# ========================
+		def search_categories():
+			qs = Category.objects.language(None)
+
+			# AND поиск
+			for variant in all_variants:
+				words = variant.lower().split()
+
+				q = Q()
+				for word in words:
+					q &= Q(translations__name__icontains=word)
+
+				results = list(
+					qs.filter(q).distinct()
+				)
+
+				if results:
+					return results
+
+			# OR fallback
+			for variant in all_variants:
+				words = [w for w in variant.lower().split() if len(w) > 3]  # только слова длиннее 3 символов
+				if not words:
+					continue
+				q = Q()
+				for word in words:
+					q |= Q(translations__name__icontains=word)
+				results = list(qs.filter(q).distinct()[:limit])
+				if results:
+					return results
+
+			return []
+
+		# ========================
+		# SEARCH
+		# ========================
+		exact_products = search_products()
+		exact_brands = search_brands()
+		categories_list = search_categories()
+
+		# ========================
+		# CATEGORY TREE
+		# ========================
+		categories_final = []
+
+		parent_ids = [
+			c.id for c in categories_list
+			if c.parent_id is None
+		]
+
+		child_parent_ids = [
+			c.parent_id for c in categories_list
+			if c.parent_id is not None
+		]
+
+		if parent_ids:
+			parents_qs = Category.objects.filter(
+				id__in=parent_ids
+			)
+		else:
+			parents_qs = Category.objects.filter(
+				id__in=child_parent_ids
+			)
+
+		children = Category.objects.filter(
+			parent__in=parents_qs
+		)
+
+		for parent in parents_qs[:limit]:
+			parent_children = children.filter(
+				parent=parent
+			)[:limit]
+
+			parent_data = CategorySerializer(parent).data
+
+			parent_data["children"] = CategorySerializer(
+				parent_children,
+				many=True
+			).data
+
+			categories_final.append(parent_data)
+
+		return Response({
+			"products": ProductSerializer(
+				exact_products,
+				many=True,
+				context={"request": request}
+			).data,
+
+			"categories": categories_final,
+
+			"brands": BrandSerializer(
+				exact_brands,
+				many=True,
+				context={"request": request}
+			).data,
+		})
+    
+
 
 class GlobalSearchFullView(APIView):
     """
