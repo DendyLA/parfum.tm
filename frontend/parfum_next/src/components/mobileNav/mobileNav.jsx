@@ -1,5 +1,4 @@
 'use client';
-
 import { useState, useEffect } from "react";
 import { Home, ShoppingBasket, Menu } from "lucide-react";
 import Link from "next/link";
@@ -10,34 +9,36 @@ import Cart from "../Cart/Cart";
 
 export default function MobileNav() {
   const pathname = usePathname();
-
   const [showCart, setShowCart] = useState(false);
   const [showCategories, setShowCategories] = useState(false);
 
-  const [isMobile, setIsMobile] = useState(false);
-  const [mounted, setMounted] = useState(false);
-
   useEffect(() => {
-    setMounted(true);
-
     const handleResize = () => {
-      setIsMobile(window.innerWidth <= 767);
+      if (window.innerWidth > 767) {
+        setShowCart(false);
+        setShowCategories(false);
+      }
     };
-
-    handleResize();
     window.addEventListener("resize", handleResize);
-
     return () => window.removeEventListener("resize", handleResize);
   }, []);
 
   const handleHomeClick = (e) => {
-    const isHome =
-      pathname === "/" || pathname.match(/^\/[a-z]{2}$/);
-
+    const isHome = pathname === "/" || pathname.match(/^\/[a-z]{2}$/);
     if (isHome) {
       e.preventDefault();
       window.scrollTo({ top: 0, behavior: "smooth" });
     }
+  };
+
+  const toggleCart = () => {
+    setShowCart(prev => !prev);
+    setShowCategories(false); // закрываем категории
+  };
+
+  const toggleCategories = () => {
+    setShowCategories(prev => !prev);
+    setShowCart(false); // закрываем корзину
   };
 
   return (
@@ -50,23 +51,20 @@ export default function MobileNav() {
         >
           <Home size={24} />
         </Link>
-
         <button
-          className={styles.navButton}
-          onClick={() => setShowCategories(true)}
+          className={`${styles.navButton} ${showCategories ? styles.active : ''}`}
+          onClick={toggleCategories}
         >
           <Menu size={24} />
         </button>
-
         <button
-          className={styles.navButton}
-          onClick={() => setShowCart(prev => !prev)}
+          className={`${styles.navButton} ${showCart ? styles.active : ''}`}
+          onClick={toggleCart}
         >
           <ShoppingBasket size={24} />
         </button>
       </div>
 
-      {/* 📂 Категории */}
       {showCategories && (
         <CategoryMenu
           isOpen={showCategories}
@@ -75,7 +73,6 @@ export default function MobileNav() {
         />
       )}
 
-      {/* 🛒 Корзина */}
       {showCart && <Cart onClose={() => setShowCart(false)} />}
     </>
   );

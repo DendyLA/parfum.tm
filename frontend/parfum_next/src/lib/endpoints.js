@@ -178,13 +178,10 @@ export async function getPromotions({ page = 1, pageSize = 10 } = {}) {
 
 export async function searchProducts(query, limit = 3, full = false) {
     if (!query) return { products: [], categories: [], brands: [] };
-
     const params = new URLSearchParams();
     params.append("search", query);
     if (!full) params.append("limit", limit);
-
     const data = await apiFetch(`/products/search/?${params.toString()}`);
-
     return {
         products: data.products || [],
         categories: data.categories || [],
@@ -270,11 +267,11 @@ export async function getAllProductSlugs() {
 
 // Получаем все категории
 export async function getAllCategorySlugs() {
-  const tree = await getCategoryTree(); // твой метод для дерева категорий
+  const tree = await getCategories({ pageSize: 1000 });
   const slugs = [];
 
   const flatten = node => {
-    slugs.push(node.slug);
+    if (node.slug) slugs.push(node.slug);
     if (node.children) node.children.forEach(flatten);
   };
 
@@ -284,6 +281,6 @@ export async function getAllCategorySlugs() {
 
 // Получаем все бренды
 export async function getAllBrandSlugs() {
-  const res = await getBrands({ pageSize: 1000 }); // если есть пагинация, делай как у продуктов
+  const res = await getCompanies({ pageSize: 1000 });
   return res.map(b => b.slug);
 }

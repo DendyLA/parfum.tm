@@ -61,7 +61,7 @@
 	&__icon {
 		position: absolute;
 		top: 4rem;
-		right: 5rem;
+		right: 3rem;
 		cursor: pointer;
 	}
 
@@ -91,6 +91,11 @@
 	&__btn {
 		margin-left: 1rem;
 		cursor: pointer;
+		display: flex;
+		flex: 1;
+		align-items: center;
+		padding-right: 1rem;
+
 	}
 
 	/* Подкатегории */
@@ -143,4 +148,21 @@
 		}
 	}
 
+}
+
+@media (max-width: 512px){
+	.subNav{
+		&__wrapper{
+			margin-left: 0;
+			padding: 0 1.5rem;
+			gap: 1.3rem;
+		}
+		&__link{
+			font-size: 1.7rem;
+		}
+
+		&__overlay {
+			padding: 3rem 2rem;
+		}
+	}
 }

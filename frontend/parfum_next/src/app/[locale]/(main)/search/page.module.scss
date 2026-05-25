@@ -1,4 +1,4 @@
-@import url('../../../../styles/_variables.scss');
+@use '../../../../styles/variables' as *;
 
 .search{
 	margin-top: 4rem;
@@ -24,6 +24,34 @@
 				}	
 			}
 			
+		}
+	}
+	&__tabs {
+		display: flex;
+		gap: 1rem;
+		margin-top: 2rem;
+		border-bottom: 1px solid #dbdbdb;
+		padding-bottom: 0;
+	}
+
+	&__tab {
+		padding: 1rem 2rem;
+		font: $product-desc;
+		background: none;
+		border: none;
+		cursor: pointer;
+		color: #999;
+		border-bottom: 2px solid transparent;
+		margin-bottom: -1px;
+		transition: all 0.3s;
+
+		&:hover {
+			color: #333;
+		}
+
+		&.active {
+			color: $color-primary;
+			border-bottom: 2px solid $color-primary;
 		}
 	}
 }

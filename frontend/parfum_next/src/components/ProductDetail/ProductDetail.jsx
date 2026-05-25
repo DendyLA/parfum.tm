@@ -48,11 +48,11 @@ const [expanded, setExpanded] = useState(false);
   const disableBuy = hasVariations && !selectedVariation;
 
   const galleryImages = selectedVariation?.gallery?.length
-    ? selectedVariation.gallery.map(g => g.image)
+    ? selectedVariation.gallery.map(g => g.image).filter(Boolean)
     : [
         product.image,
         ...(product.gallery?.map(g => g.image) ?? [])
-      ];
+      ].filter(Boolean); // filter(Boolean) убирает null, undefined, ""
 
   const breadcrumbItems = [
     { name: "PARFUMTM", href: `/${locale}` },

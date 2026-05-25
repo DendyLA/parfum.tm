@@ -136,7 +136,7 @@ export default function CategoryMenu({
                   onClick={() => toggleCategory(cat.slug)}
                   aria-label={isExpanded ? messages.hide : messages.show}
                 >
-                  {isExpanded ? <Minus size={16} /> : <ChevronDown size={16} />}
+                  {isExpanded ? <Minus size={18} /> : <ChevronDown size={18} />}
                 </button>
               )}
             </div>
@@ -185,20 +185,7 @@ export default function CategoryMenu({
         <Brands onClose={() => setBrandsOpen(false)} />
       )}
 
-      {/* {isOpen && (
-        <div
-          className={styles.subNav}
-          onClick={e => {
-            if (e.target === e.currentTarget) closeMenu();
-          }}
-        >
-          <div className={`${styles.subNav__overlay} ${animate ? styles.subNav__overlay_open : ""}`}>
-            <X className={styles.subNav__icon} onClick={closeMenu} />
-            <div className={styles.subNav__title}>{messages.categories}</div>
-            {renderCategories(categories)}
-          </div>
-        </div>
-      )} */}
+
 	  {isOpen && (
 		<div
 			className={styles.subNav}

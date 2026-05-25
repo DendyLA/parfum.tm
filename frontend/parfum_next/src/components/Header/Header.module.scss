@@ -104,6 +104,7 @@
 			border: 1px solid #dbdbdb;
 			border-radius: 5px;
 			min-width: 300px;
+			width: 100%;
 		}
     }
     &__search{
@@ -113,7 +114,11 @@
 		gap: 2rem;
 		flex: 1;
     }
+	
 }
+
+
+
 @media (max-width: 1000px) {
     .header{
         .features{
@@ -151,6 +156,7 @@
 				padding: 1rem 3.5rem 1rem 1.5rem;
 			}
 		}
+		
     }
 	
 }
@@ -191,8 +197,5 @@
                 height: 100%;
             }
         }
-    }
-    .search__input{
-        margin-top: 1rem;
     }
 }

@@ -56,6 +56,14 @@ export default function Header() {
     router.push(segments.join('/') || '/');
   };
 
+  	const handleSearchKeyDown = (e) => {
+		if (e.key === 'Enter' && query.trim()) {
+			router.push(`/${locale}/search?q=${encodeURIComponent(query.trim())}`);
+			setSearchOpen(false);
+			setQuery('');
+		}
+}	;
+
   return (
     <header className={styles.header}>
       <div className="container">
@@ -100,6 +108,7 @@ export default function Header() {
 							setSearchOpen(true);
 						}}
 						onFocus={() => setSearchOpen(true)}
+						onKeyDown={handleSearchKeyDown}
 						name="search"
 						id="search"
 						className={styles.search__input}
@@ -146,5 +155,6 @@ export default function Header() {
 
       {isCartOpen && <Cart onClose={handleCartClose} />}
     </header>
+	
   );
 }

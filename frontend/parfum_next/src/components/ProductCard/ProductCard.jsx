@@ -43,6 +43,8 @@ export default function ProductCard({ product = {} }) {
 		}
 	};
 
+	const roundUp = (price) => Math.ceil(Number(price));
+
 	return (
 		<li className={styles.product__item}>
 
@@ -81,15 +83,15 @@ export default function ProductCard({ product = {} }) {
 				{product.discount_price ? (
 					<>
 						<span className={styles.product__price_new}>
-							{product.discount_price} {messages.currency}
+							{roundUp(product.discount_price)} {messages.currency}
 						</span>
 						<span className={styles.product__price_old}>
-							{product.price} {messages.currency}
+							{roundUp(product.price)} {messages.currency}
 						</span>
 					</>
 				) : (
 					<span>
-						{product.price} {messages.currency}
+						{roundUp(product.price)} {messages.currency}
 					</span>
 				)}
 			</div>

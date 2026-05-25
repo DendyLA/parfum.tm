@@ -235,9 +235,16 @@
 @media (max-width: 695px){
 	.cart{
 		&__wrapper{
-			height: 90vh;
+			height: 100vh;
 			overflow-y: scroll;
 			padding: 1rem 2rem;
+			width: 100%;
+
+			display: flex;
+  			flex-direction: column;
+		}
+		&__bottom{
+			flex: 1;
 		}
 		&__info{
 			min-width: 10rem;
@@ -255,7 +262,7 @@
 			align-items: center;
 		}
 		&__total{
-			font-size: 1.3rem;
+			font-size: 1.5rem;
 		}
 		&__submit{
 			font-size: 1.4rem;

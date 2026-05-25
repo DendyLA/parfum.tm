@@ -1,5 +1,10 @@
 {
-    "title": "Gözleg netijeleri boýunça",
-    "noResults": "Hiç zat tapylmady",
-    "loading": "Ýüklenýär..."
+	"title": "Gözleg netijeleri boýunça",
+	"noResults": "Hiç zat tapylmady",
+	"loading": "Ýüklenýär...",
+	"tabs": {
+		"products": "Harytlar",
+		"categories": "Kategoriýalar",
+		"brands": "Brendler"
+	}
 }
