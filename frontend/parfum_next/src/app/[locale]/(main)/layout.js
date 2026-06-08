@@ -28,6 +28,7 @@ export async function generateMetadata({ params }) {
 		viewport: {
 			width: "device-width",
 			initialScale: 1,
+			viewportFit: "cover",
 		},
 
 		robots: {

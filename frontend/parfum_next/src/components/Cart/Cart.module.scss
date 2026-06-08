@@ -4,7 +4,8 @@
 	position: fixed;
 	top: 0;
 	left: 0;
-	width: 100vw;
+	right: 0;
+	width: 100%;
 	height: 100%;
 	background-color: rgba($color: #000000, $alpha: .5);
 	z-index: 999;
@@ -236,6 +237,7 @@
 	.cart{
 		&__wrapper{
 			height: 100vh;
+			height: 100dvh;
 			overflow-y: scroll;
 			padding: 1rem 2rem;
 			width: 100%;

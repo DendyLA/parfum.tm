@@ -1,0 +1,1 @@
+15 3 * * * root cd /var/www/parfum.tm/backend && /var/www/parfum.tm/backend/venv/bin/python manage.py cleanup_search_logs --days 30 >> /var/www/parfum.tm/backend/logs/cleanup_search_logs.log 2>&1

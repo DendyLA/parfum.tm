@@ -4,14 +4,17 @@
 	position: fixed;
 	top: 0;
 	right: 0;
-	width: 100vw;
+	left: 0;
+	width: 100%;
 	height: 100vh;
+	height: 100dvh;
 	background-color: rgba($color: #000000, $alpha: .6);
 	z-index: 999;
 
 	&__wrapper{
-		width: 70vw;
+		width: min(70vw, 100%);
 		height: 100vh;
+		height: 100dvh;
 		position: absolute;
 		right: 0;
 		top: 0;
@@ -71,7 +74,7 @@
 @media (max-width: 815px){
 	.brands{
 		&__wrapper{
-			width: 100vw;
+			width: 100%;
 			padding: 4rem;
 		}
 	}

@@ -19,6 +19,7 @@ from django.urls import path, include
 from django.conf import settings
 from django.conf.urls.static import static
 from django.views.generic import RedirectView
+from products.admin_push import admin_push_config, admin_push_service_worker, admin_push_subscribe
 
 
 from rest_framework import permissions
@@ -50,6 +51,9 @@ swagger_schema_view = schema_view.with_ui('swagger', cache_timeout=0)
 
 
 serviceurl = [
+    path('admin-push-sw.js', admin_push_service_worker, name='admin-push-sw'),
+    path('admin/push/config/', admin_push_config, name='admin-push-config'),
+    path('admin/push/subscribe/', admin_push_subscribe, name='admin-push-subscribe'),
 	path('admin/', admin.site.urls),
 ]
 

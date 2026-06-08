@@ -1,17 +1,20 @@
-import ProductList from "@/components/ProductList/ProductList";
+import InfiniteProductList from "@/components/InfinityProductList/InfinityProductList";
 import styles from "./page.module.scss";
-import { getProducts } from "@/lib/endpoints";
 
-// Импортируем переводы напрямую
 import ruMessages from "@/messages/sale/ru.json";
 import tkMessages from "@/messages/sale/tk.json";
 
-export default async function SalePage({ params: { locale } }) {
-  // Выбираем нужные сообщения по locale
+export default async function SalePage({ params, searchParams }) {
+  const { locale } = await params;
+  const query = await searchParams;
   const messages = locale === "tk" ? tkMessages : ruMessages;
 
-  // Получаем акционные товары
-  const products = await getProducts({ on_sale: true, pageSize: 20 });
+  const filters = {
+    category: query?.category,
+    has_discount: query?.has_discount === "true" ? true : undefined,
+    on_sale: query?.has_discount === "true" ? undefined : true,
+    in_stock: true,
+  };
 
   return (
     <div className={styles.salePage}>
@@ -19,7 +22,7 @@ export default async function SalePage({ params: { locale } }) {
         <h1 className={styles.title}>{messages.title}</h1>
         <p className={styles.description}>{messages.description}</p>
 
-        <ProductList product={products} />
+        <InfiniteProductList filters={filters} />
       </div>
     </div>
   );

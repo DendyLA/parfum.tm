@@ -24,6 +24,9 @@
     flex-direction: column;
     gap: 0.8rem;
     font: $product-desc;
+    list-style: none;
+    padding: 0;
+    margin: 0;
 
     li {
       transition: all 0.4s;
@@ -34,11 +37,43 @@
         text-decoration: none;
         color: #333;
         font-size: 16px;
+        display: flex;
+        flex-direction: column;
+        gap: 0.2rem;
         &:hover {
           color: #0070f3;
         }
       }
     }
+  }
+
+  &__group {
+    display: flex;
+    flex-direction: column;
+    gap: 0.8rem;
+  }
+
+  &__groupTitle {
+    color: #777;
+    font-size: 12px;
+    font-weight: 600;
+    text-transform: uppercase;
+  }
+
+  &__itemTitle {
+    color: #333;
+  }
+
+  &__itemMeta {
+    color: #777;
+    font-size: 13px;
+  }
+
+  &__mark {
+    background: transparent;
+    color: #0070f3;
+    font-weight: 600;
+    padding: 0;
   }
 
 	&__all {

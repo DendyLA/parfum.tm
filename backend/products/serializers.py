@@ -1,7 +1,7 @@
 from rest_framework import serializers
 from parler_rest.serializers import TranslatableModelSerializer, TranslatedFieldsField
 
-from .models import Category, Product, Promotion, Brand, ProductGallery, Order, OrderItem, ProductVariation, ProductVariationImage, VariationType
+from .models import Category, Product, Promotion, Brand, ProductGallery, Order, OrderItem, ProductVariation, ProductVariationImage, VariationType, MobilePushToken
 
 
 class CategorySerializer(TranslatableModelSerializer):
@@ -114,11 +114,68 @@ class ProductSerializer(TranslatableModelSerializer):
 
 class PromotionSerializer(TranslatableModelSerializer):
     translations = TranslatedFieldsField(shared_model=Promotion)
+    link = serializers.SerializerMethodField()
+    products_count = serializers.SerializerMethodField()
 
     class Meta:
         model = Promotion
-        fields = ("id", "translations", "image", "active")
+        fields = (
+            "id",
+            "slug",
+            "translations",
+            "image",
+            "active",
+            "link_type",
+            "target_category",
+            "discount_only",
+            "custom_url",
+            "link",
+            "products_count",
+        )
         read_only_fields = ("id",)
+
+    def get_link(self, obj):
+        return obj.get_link()
+
+    def get_products_count(self, obj):
+        return obj.products.count()
+
+
+class PromotionDetailSerializer(PromotionSerializer):
+    products = serializers.SerializerMethodField()
+
+    class Meta(PromotionSerializer.Meta):
+        fields = PromotionSerializer.Meta.fields + ("products",)
+
+    def get_products(self, obj):
+        queryset = obj.products.filter(count__gt=0).select_related("brand", "category")
+        return ProductSerializer(queryset, many=True, context=self.context).data
+
+
+class MobilePushTokenSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = MobilePushToken
+        fields = (
+            "token",
+            "platform",
+            "device_id",
+            "device_name",
+            "app_version",
+            "permission_status",
+            "locale",
+            "timezone",
+        )
+
+    def validate_token(self, value):
+        value = str(value or "").strip()
+        if not value:
+            raise serializers.ValidationError("Token is required.")
+        if not (
+            value.startswith("ExponentPushToken[")
+            or value.startswith("ExpoPushToken[")
+        ):
+            raise serializers.ValidationError("Expected an Expo push token.")
+        return value
 
 
 class OrderItemCreateSerializer(serializers.Serializer):

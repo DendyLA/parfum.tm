@@ -116,6 +116,9 @@ class Product(TranslatableModel):
 	class Meta:
 		verbose_name = "Товар"
 		verbose_name_plural = "Товары"
+		indexes = [
+			models.Index(fields=["category", "discount_price"], name="product_cat_discount_idx"),
+		]
 
 	def save(self, *args, **kwargs):
         # Если нет pk, сначала сохраняем, чтобы был pk
@@ -156,12 +159,57 @@ class ProductGallery(models.Model):
 
 
 class Promotion(TranslatableModel):
+    LINK_AUTO = "auto"
+    LINK_CUSTOM = "custom"
+    LINK_CATEGORY = "category"
+    LINK_PRODUCTS = "products"
+
+    LINK_TYPE_CHOICES = (
+        (LINK_AUTO, "Auto"),
+        (LINK_CUSTOM, "Custom URL"),
+        (LINK_CATEGORY, "Category/filter page"),
+        (LINK_PRODUCTS, "Selected products page"),
+    )
+
     """Акции/баннеры"""
     translations = TranslatedFields(
         title=models.CharField(max_length=255, verbose_name="Название акции", help_text="Например: Летняя распродажа"),
         description=RichTextField(blank=True, null=True, verbose_name="Описание акции", help_text="Опишите акцию, условия"),
     )
     image = models.ImageField(upload_to="promotions/%Y/%m/%d/", null=True, blank=True, verbose_name="Фото акции", help_text="Выберите Фото акции/баннера")
+    slug = models.SlugField(unique=True, blank=True, null=True, verbose_name="Slug")
+    link_type = models.CharField(
+        max_length=20,
+        choices=LINK_TYPE_CHOICES,
+        default=LINK_AUTO,
+        verbose_name="Тип ссылки",
+    )
+    target_category = models.ForeignKey(
+        Category,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="promotions",
+        verbose_name="Категория для перехода",
+        help_text="Если выбрать категорию, баннер откроет список товаров этой категории",
+    )
+    discount_only = models.BooleanField(
+        default=False,
+        verbose_name="Только товары со скидкой",
+        help_text="Если включено, баннер откроет только товары с discount_price",
+    )
+    custom_url = models.CharField(
+        max_length=500,
+        blank=True,
+        verbose_name="Ручная ссылка",
+        help_text="Например: /sale?category=5&has_discount=true. Если заполнена, используется она",
+    )
+    products = models.ManyToManyField(
+        Product,
+        blank=True,
+        related_name="promotions",
+        verbose_name="Товары акции",
+    )
     active = models.BooleanField(default=True, verbose_name="Активна ли акция?", help_text="Если акция не активна, она не будет отображаться на сайте")
 
     class Meta:
@@ -170,6 +218,44 @@ class Promotion(TranslatableModel):
 
     def __str__(self):
         return self.safe_translation_getter("title", any_language=True) or 'No name'
+
+    def save(self, *args, **kwargs):
+        if not self.slug:
+            base_slug = slugify(self.safe_translation_getter("title", any_language=True) or "promotion")
+            base_slug = base_slug or "promotion"
+            slug = base_slug
+            counter = 1
+            while Promotion.objects.filter(slug=slug).exclude(pk=self.pk).exists():
+                slug = f"{base_slug}-{counter}"
+                counter += 1
+            self.slug = slug
+
+        super().save(*args, **kwargs)
+
+    def get_link(self):
+        if self.link_type == self.LINK_CUSTOM and self.custom_url:
+            return self.custom_url
+
+        if self.link_type == self.LINK_PRODUCTS:
+            return f"/promotions/{self.slug}" if self.slug else ""
+
+        if self.link_type == self.LINK_AUTO and self.pk and self.products.exists():
+            return f"/promotions/{self.slug}" if self.slug else ""
+
+        params = []
+        if self.link_type in (self.LINK_AUTO, self.LINK_CATEGORY) and self.target_category_id:
+            params.append(f"category={self.target_category_id}")
+        if self.link_type in (self.LINK_AUTO, self.LINK_CATEGORY) and self.discount_only:
+            params.append("has_discount=true")
+
+        if params:
+            return f"/sale?{'&'.join(params)}"
+
+        if self.link_type == self.LINK_AUTO:
+            if self.custom_url:
+                return self.custom_url
+
+        return ""
 
 
 
@@ -327,3 +413,147 @@ class OrderItem(models.Model):
 		decimal_places=2,
 		verbose_name="Цена за единицу"
 	)
+
+class SearchAlias(models.Model):
+	term = models.CharField(max_length=255, unique=True)
+	aliases = models.TextField(blank=True, help_text="Comma or line separated search variants")
+	active = models.BooleanField(default=True)
+	created_at = models.DateTimeField(auto_now_add=True)
+	updated_at = models.DateTimeField(auto_now=True)
+
+	class Meta:
+		verbose_name = "Search alias"
+		verbose_name_plural = "Search aliases"
+		ordering = ("term",)
+
+	def __str__(self):
+		return self.term
+
+
+class SearchQueryLog(models.Model):
+	query = models.CharField(max_length=255)
+	normalized_query = models.CharField(max_length=255, blank=True)
+	source = models.CharField(max_length=20, blank=True)
+	products_count = models.PositiveIntegerField(default=0)
+	categories_count = models.PositiveIntegerField(default=0)
+	brands_count = models.PositiveIntegerField(default=0)
+	created_at = models.DateTimeField(auto_now_add=True)
+
+	class Meta:
+		verbose_name = "Search query log"
+		verbose_name_plural = "Search query logs"
+		ordering = ("-created_at",)
+
+	def __str__(self):
+		return self.query
+
+
+class WebPushSubscription(models.Model):
+	user = models.ForeignKey(
+		"auth.User",
+		on_delete=models.CASCADE,
+		related_name="web_push_subscriptions"
+	)
+	endpoint = models.TextField(unique=True)
+	p256dh = models.TextField()
+	auth = models.TextField()
+	user_agent = models.TextField(blank=True)
+	is_active = models.BooleanField(default=True)
+	created_at = models.DateTimeField(auto_now_add=True)
+	updated_at = models.DateTimeField(auto_now=True)
+
+	class Meta:
+		verbose_name = "Web push subscription"
+		verbose_name_plural = "Web push subscriptions"
+		ordering = ("-updated_at",)
+
+	def __str__(self):
+		return f"{self.user} - {self.endpoint[:40]}"
+
+
+class MobilePushToken(models.Model):
+	PROVIDER_EXPO = "expo"
+	PLATFORM_IOS = "ios"
+	PLATFORM_ANDROID = "android"
+
+	PROVIDER_CHOICES = (
+		(PROVIDER_EXPO, "Expo"),
+	)
+	PLATFORM_CHOICES = (
+		(PLATFORM_IOS, "iOS"),
+		(PLATFORM_ANDROID, "Android"),
+	)
+
+	user = models.ForeignKey(
+		"auth.User",
+		on_delete=models.SET_NULL,
+		null=True,
+		blank=True,
+		related_name="mobile_push_tokens"
+	)
+	session_id = models.CharField(max_length=255, blank=True)
+	token = models.TextField(unique=True)
+	provider = models.CharField(max_length=20, choices=PROVIDER_CHOICES, default=PROVIDER_EXPO)
+	platform = models.CharField(max_length=20, choices=PLATFORM_CHOICES)
+	device_id = models.CharField(max_length=255, blank=True)
+	device_name = models.CharField(max_length=255, blank=True)
+	app_version = models.CharField(max_length=50, blank=True)
+	permission_status = models.CharField(max_length=30, blank=True)
+	locale = models.CharField(max_length=20, blank=True)
+	timezone = models.CharField(max_length=100, blank=True)
+	is_active = models.BooleanField(default=True)
+	last_seen_at = models.DateTimeField(null=True, blank=True)
+	created_at = models.DateTimeField(auto_now_add=True)
+	updated_at = models.DateTimeField(auto_now=True)
+
+	class Meta:
+		verbose_name = "Mobile push token"
+		verbose_name_plural = "Mobile push tokens"
+		ordering = ("-updated_at",)
+		indexes = [
+			models.Index(fields=("is_active", "provider")),
+			models.Index(fields=("user", "is_active")),
+		]
+
+	def __str__(self):
+		owner = self.user or self.session_id or "anonymous"
+		return f"{owner} - {self.platform} - {self.token[:24]}"
+
+
+class PushCampaign(models.Model):
+	STATUS_PENDING = "pending"
+	STATUS_SENT = "sent"
+	STATUS_FAILED = "failed"
+	STATUS_PARTIAL = "partial"
+
+	STATUS_CHOICES = (
+		(STATUS_PENDING, "Pending"),
+		(STATUS_SENT, "Sent"),
+		(STATUS_FAILED, "Failed"),
+		(STATUS_PARTIAL, "Partial"),
+	)
+
+	promotion = models.ForeignKey(
+		Promotion,
+		on_delete=models.SET_NULL,
+		null=True,
+		blank=True,
+		related_name="push_campaigns"
+	)
+	title = models.CharField(max_length=255)
+	body = models.TextField()
+	status = models.CharField(max_length=20, choices=STATUS_CHOICES, default=STATUS_PENDING)
+	total_tokens = models.PositiveIntegerField(default=0)
+	success_count = models.PositiveIntegerField(default=0)
+	failure_count = models.PositiveIntegerField(default=0)
+	error_message = models.TextField(blank=True)
+	created_at = models.DateTimeField(auto_now_add=True)
+	sent_at = models.DateTimeField(null=True, blank=True)
+
+	class Meta:
+		verbose_name = "Push campaign"
+		verbose_name_plural = "Push campaigns"
+		ordering = ("-created_at",)
+
+	def __str__(self):
+		return f"{self.title} ({self.status})"

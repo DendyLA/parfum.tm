@@ -22,7 +22,7 @@ export default function SearchPage() {
         const fetchData = async () => {
             setLoading(true);
             try {
-                const data = await searchProducts(query, 1000);
+                const data = await searchProducts(query, 1000, true);
                 setResults(data);
             } catch (err) {
                 console.error(err);
@@ -33,6 +33,18 @@ export default function SearchPage() {
         };
         fetchData();
     }, [query]);
+
+    useEffect(() => {
+        if (results[activeTab]?.length > 0) return;
+
+        const nextTab = ['products', 'brands', 'categories'].find(
+            key => results[key]?.length > 0
+        );
+
+        if (nextTab && nextTab !== activeTab) {
+            setActiveTab(nextTab);
+        }
+    }, [results, activeTab]);
 
     const tabs = [
 		{ key: 'products', label: `${messages.tabs?.products || 'Товары'} (${results.products.length})` },

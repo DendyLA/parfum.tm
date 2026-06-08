@@ -4,8 +4,11 @@ from parler.admin import TranslatableAdmin
 from django.utils.html import mark_safe
 from .forms import ProductAdminForm
 from django.utils.html import format_html
+from django.contrib import messages
+from django.db.models import Q
 
-from .models import Category, Product, Promotion, Brand, ProductGallery, Order, OrderItem, ProductVariation, ProductVariationImage, VariationType
+from .models import Category, Product, Promotion, Brand, ProductGallery, Order, OrderItem, ProductVariation, ProductVariationImage, VariationType, SearchAlias, SearchQueryLog, WebPushSubscription, MobilePushToken, PushCampaign
+from .services.expo_push import send_promotion_push, send_campaign
 
 
 class ProductVariationImageInline(nested_admin.NestedTabularInline):
@@ -131,12 +134,111 @@ class ProductAdmin(nested_admin.NestedModelAdmin, TranslatableAdmin):
     variations_list.short_description = "Вариации"
 
 
+    def get_search_results(self, request, queryset, search_term):
+        queryset, may_have_duplicates = super().get_search_results(
+            request,
+            queryset,
+            search_term,
+        )
+
+        search_term = (search_term or "").strip()
+        if not search_term:
+            return queryset, may_have_duplicates
+
+        extra_query = (
+            Q(translations__name__icontains=search_term)
+            | Q(barcode__icontains=search_term)
+            | Q(slug__icontains=search_term)
+            | Q(brand__name__icontains=search_term)
+        )
+
+        if search_term.isdigit():
+            extra_query |= Q(id=int(search_term))
+
+        queryset = queryset | Product.objects.filter(extra_query)
+        return queryset.distinct(), True
+
+
 # ------------------ Promotion ------------------
 @admin.register(Promotion)
 class PromotionAdmin(TranslatableAdmin):
-    list_display = ("title", "active")	
-    list_editable = ("active",)	
+    list_display = ("title", "link_type", "target_category", "selected_products_count", "mobile_push_target", "discount_only", "active")
+    list_editable = ("discount_only", "active")
+    list_filter = ("active", "link_type", "discount_only", "target_category")
+    search_fields = ("translations__title", "custom_url")
+    autocomplete_fields = ("target_category", "products")
+    readonly_fields = ("slug",)
+    fields = (
+        "title",
+        "description",
+        "image",
+        "active",
+        "slug",
+        "link_type",
+        "custom_url",
+        "target_category",
+        "discount_only",
+        "products",
+    )
+    actions = ("send_push_for_selected_promotions",)
     list_per_page = 10
+
+    class Media:
+        css = {
+            "all": ("products/css/admin_promotion.css",)
+        }
+
+    def selected_products_count(self, obj):
+        return obj.products.count()
+
+    selected_products_count.short_description = "Products"
+
+    def mobile_push_target(self, obj):
+        link = obj.get_link()
+        if link.startswith("/promotions/"):
+            return format_html(
+                '<span style="color:#1f7a1f;font-weight:600;">Opens selected products page</span>'
+            )
+        if "category=" in link:
+            return format_html(
+                '<span style="color:#1f7a1f;font-weight:600;">Opens mobile promotion</span>'
+            )
+        return format_html(
+            '<span style="color:#b42318;font-weight:600;">No category: use Push campaign for text only</span>'
+        )
+
+    mobile_push_target.short_description = "Mobile push"
+
+    def send_push_for_selected_promotions(self, request, queryset):
+        sent = 0
+        partial = 0
+        failed = 0
+        total_tokens = 0
+        success_count = 0
+        failure_count = 0
+
+        for promotion in queryset:
+            campaign = send_promotion_push(promotion)
+            total_tokens += campaign.total_tokens
+            success_count += campaign.success_count
+            failure_count += campaign.failure_count
+            if campaign.status == PushCampaign.STATUS_SENT:
+                sent += 1
+            elif campaign.status == PushCampaign.STATUS_PARTIAL:
+                partial += 1
+            else:
+                failed += 1
+
+        self.message_user(
+            request,
+            (
+                f"Push campaigns finished. Campaigns: sent {sent}, partial {partial}, failed {failed}. "
+                f"Devices: {success_count}/{total_tokens} delivered, {failure_count} failed."
+            ),
+            level=messages.SUCCESS if failed == 0 else messages.WARNING,
+        )
+
+    send_push_for_selected_promotions.short_description = "Send mobile push for selected promotions"
 
 
 # ------------------ Brand ------------------
@@ -145,6 +247,135 @@ class BrandAdmin(admin.ModelAdmin):
     list_display = ("name", "logo")
     readonly_fields = ('slug',)
     list_per_page = 10
+
+
+@admin.register(SearchAlias)
+class SearchAliasAdmin(admin.ModelAdmin):
+    list_display = ("term", "active", "updated_at")
+    list_editable = ("active",)
+    search_fields = ("term", "aliases")
+    list_filter = ("active",)
+    readonly_fields = ("created_at", "updated_at")
+    list_per_page = 50
+
+
+@admin.register(SearchQueryLog)
+class SearchQueryLogAdmin(admin.ModelAdmin):
+    list_display = (
+        "query",
+        "source",
+        "products_count",
+        "categories_count",
+        "brands_count",
+        "created_at",
+    )
+    search_fields = ("query", "normalized_query")
+    list_filter = ("source", "created_at")
+    readonly_fields = (
+        "query",
+        "normalized_query",
+        "source",
+        "products_count",
+        "categories_count",
+        "brands_count",
+        "created_at",
+    )
+    list_per_page = 50
+
+    def has_add_permission(self, request):
+        return False
+
+
+@admin.register(WebPushSubscription)
+class WebPushSubscriptionAdmin(admin.ModelAdmin):
+    list_display = ("user", "is_active", "updated_at", "endpoint_preview")
+    list_filter = ("is_active", "updated_at")
+    search_fields = ("user__username", "endpoint", "user_agent")
+    readonly_fields = ("user", "endpoint", "p256dh", "auth", "user_agent", "created_at", "updated_at")
+    list_per_page = 50
+
+    def endpoint_preview(self, obj):
+        return obj.endpoint[:80]
+
+    def has_add_permission(self, request):
+        return False
+
+
+@admin.register(MobilePushToken)
+class MobilePushTokenAdmin(admin.ModelAdmin):
+    list_display = ("id", "user", "platform", "is_active", "permission_status", "app_version", "last_seen_at", "updated_at", "token_preview")
+    list_filter = ("provider", "platform", "is_active", "permission_status", "updated_at")
+    search_fields = ("token", "user__username", "session_id", "device_id", "device_name")
+    readonly_fields = ("created_at", "updated_at", "last_seen_at")
+    list_per_page = 50
+
+    def token_preview(self, obj):
+        return obj.token[:60]
+
+
+@admin.register(PushCampaign)
+class PushCampaignAdmin(admin.ModelAdmin):
+    list_display = ("id", "promotion", "title", "status_badge", "delivery_summary", "sent_at", "created_at")
+    list_filter = ("status", "created_at", "sent_at")
+    search_fields = ("title", "body", "error_message")
+    readonly_fields = ("status", "total_tokens", "success_count", "failure_count", "error_message", "created_at", "sent_at")
+    fields = ("promotion", "title", "body", "status", "total_tokens", "success_count", "failure_count", "error_message", "created_at", "sent_at")
+    list_per_page = 50
+
+    def status_badge(self, obj):
+        colors = {
+            PushCampaign.STATUS_SENT: "#1f7a1f",
+            PushCampaign.STATUS_PARTIAL: "#9a6700",
+            PushCampaign.STATUS_FAILED: "#b42318",
+            PushCampaign.STATUS_PENDING: "#555555",
+        }
+        labels = {
+            PushCampaign.STATUS_SENT: "Sent",
+            PushCampaign.STATUS_PARTIAL: "Partial",
+            PushCampaign.STATUS_FAILED: "Failed",
+            PushCampaign.STATUS_PENDING: "Pending",
+        }
+        return format_html(
+            '<strong style="color:{};">{}</strong>',
+            colors.get(obj.status, "#555555"),
+            labels.get(obj.status, obj.status),
+        )
+
+    status_badge.short_description = "Status"
+
+    def delivery_summary(self, obj):
+        if not obj.total_tokens:
+            return "No active mobile tokens"
+        return f"{obj.success_count}/{obj.total_tokens} delivered, {obj.failure_count} failed"
+
+    delivery_summary.short_description = "Delivery"
+
+    def get_readonly_fields(self, request, obj=None):
+        if obj:
+            return self.readonly_fields + ("promotion", "title", "body")
+        return self.readonly_fields
+
+    def save_model(self, request, obj, form, change):
+        if change:
+            super().save_model(request, obj, form, change)
+            return
+
+        super().save_model(request, obj, form, change)
+        campaign = send_campaign(obj)
+        if campaign.total_tokens == 0:
+            details = " No active mobile push tokens found."
+        elif campaign.error_message:
+            details = f" Error: {campaign.error_message}"
+        else:
+            details = ""
+        self.message_user(
+            request,
+            (
+                f"Push campaign finished: {campaign.success_count}/{campaign.total_tokens} delivered, "
+                f"{campaign.failure_count} failed. Status: {campaign.status}.{details}"
+            ),
+            level=messages.SUCCESS if campaign.status == PushCampaign.STATUS_SENT else messages.WARNING,
+        )
 
 
 

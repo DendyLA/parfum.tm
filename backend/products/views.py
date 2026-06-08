@@ -2,11 +2,14 @@ from rest_framework import status
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework.viewsets import ModelViewSet, ReadOnlyModelViewSet
-from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser
 from rest_framework.filters import OrderingFilter
 from django_filters.rest_framework import DjangoFilterBackend
 from slugify import slugify
 import json
+import re
+from difflib import SequenceMatcher
+from decimal import Decimal, InvalidOperation
 from django.utils.translation import gettext_lazy as _
 from .filters import ProductFilter
 from django.db.models import Case, When, F, Value, IntegerField, Q, DecimalField
@@ -15,10 +18,14 @@ from rest_framework.decorators import api_view
 from collections import defaultdict
 from django.shortcuts import get_object_or_404
 from rest_framework.generics import GenericAPIView
+from django.utils import timezone
+from django.utils.html import strip_tags
 
-from .models import Category, Product, Promotion, Brand, Order, OrderItem, ProductVariation
-from .serializers import CategorySerializer, ProductSerializer, PromotionSerializer, BrandSerializer, CategoryTreeSerializer, OrderCreateSerializer
+from .models import Category, Product, Promotion, Brand, Order, OrderItem, ProductVariation, SearchAlias, SearchQueryLog, MobilePushToken, PushCampaign
+from .serializers import CategorySerializer, ProductSerializer, PromotionSerializer, PromotionDetailSerializer, BrandSerializer, CategoryTreeSerializer, OrderCreateSerializer, MobilePushTokenSerializer
 from .permissions import IsWarehouseUser
+from .services.admin_notifications import notify_admins_new_order
+from .services.expo_push import send_promotion_push
 
 
 class CategoryViewSet(ReadOnlyModelViewSet):
@@ -93,7 +100,7 @@ class ProductViewSet(ModelViewSet):
 
 
 class PromotionViewSet(ReadOnlyModelViewSet):
-    queryset = Promotion.objects.all()
+    queryset = Promotion.objects.prefetch_related("products").all()
     serializer_class = PromotionSerializer
     permission_classes = [AllowAny]
      # Добавляем фильтры
@@ -101,6 +108,123 @@ class PromotionViewSet(ReadOnlyModelViewSet):
     filterset_fields = {
         'active': ['exact'],  # фильтр по полю active
     }
+
+
+class CurrentPromotionView(APIView):
+	permission_classes = [AllowAny]
+
+	def get(self, request):
+		promotion = Promotion.objects.filter(active=True).order_by("-id").first()
+		if not promotion:
+			return Response({
+				"id": None,
+				"title": "Что нового",
+				"text": None,
+				"image": None,
+				"link": "",
+			})
+
+		title = promotion.safe_translation_getter("title", any_language=True) or "Что нового"
+		description = promotion.safe_translation_getter("description", any_language=True) or ""
+		image = request.build_absolute_uri(promotion.image.url) if promotion.image else None
+
+		return Response({
+			"id": promotion.id,
+			"title": title,
+			"text": strip_tags(description).strip(),
+			"image": image,
+			"link": promotion.get_link(),
+		})
+
+
+class PromotionDetailBySlugView(APIView):
+	permission_classes = [AllowAny]
+
+	def get(self, request, slug):
+		promotion = get_object_or_404(Promotion, slug=slug, active=True)
+		serializer = PromotionDetailSerializer(promotion, context={"request": request})
+		return Response(serializer.data)
+
+
+class MobilePushTokenView(APIView):
+	permission_classes = [AllowAny]
+
+	def post(self, request):
+		payload = request.data.copy()
+		payload.setdefault("device_id", payload.get("deviceId", ""))
+		payload.setdefault("device_name", payload.get("deviceName", ""))
+		payload.setdefault("app_version", payload.get("appVersion", ""))
+		payload.setdefault("permission_status", payload.get("permissionStatus", ""))
+
+		serializer = MobilePushTokenSerializer(data=payload)
+		serializer.is_valid(raise_exception=True)
+		data = serializer.validated_data
+
+		user = request.user if request.user.is_authenticated else None
+		session_id = request.session.session_key or ""
+		if not session_id:
+			request.session.save()
+			session_id = request.session.session_key or ""
+
+		token, created = MobilePushToken.objects.update_or_create(
+			token=data["token"],
+			defaults={
+				"user": user,
+				"session_id": session_id,
+				"provider": MobilePushToken.PROVIDER_EXPO,
+				"platform": data["platform"],
+				"device_id": data.get("device_id", ""),
+				"device_name": data.get("device_name", ""),
+				"app_version": data.get("app_version", ""),
+				"permission_status": data.get("permission_status", ""),
+				"locale": data.get("locale", ""),
+				"timezone": data.get("timezone", ""),
+				"is_active": True,
+				"last_seen_at": timezone.now(),
+			}
+		)
+
+		return Response({
+			"success": True,
+			"id": token.id,
+			"created": created,
+		}, status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)
+
+	def delete(self, request):
+		raw_token = request.data.get("token") or request.query_params.get("token")
+		token = str(raw_token or "").strip()
+		if not token:
+			return Response({"success": False, "error": "Token is required."}, status=status.HTTP_400_BAD_REQUEST)
+
+		updated = MobilePushToken.objects.filter(token=token).update(
+			is_active=False,
+			permission_status="disabled",
+			last_seen_at=timezone.now(),
+		)
+		return Response({"success": True, "updated": updated})
+
+
+class AdminPromotionPushView(APIView):
+	permission_classes = [IsAdminUser]
+
+	def post(self, request, pk):
+		promotion = get_object_or_404(Promotion, pk=pk)
+		title = request.data.get("title") or None
+		body = request.data.get("body") or None
+		campaign = send_promotion_push(promotion, title=title, body=body)
+
+		return Response({
+			"success": campaign.status in (
+				PushCampaign.STATUS_SENT,
+				PushCampaign.STATUS_PARTIAL,
+			),
+			"campaignId": campaign.id,
+			"status": campaign.status,
+			"totalTokens": campaign.total_tokens,
+			"successCount": campaign.success_count,
+			"failureCount": campaign.failure_count,
+			"errors": campaign.error_message.splitlines()[:20],
+		})
 
 
 class BrandViewSet(ReadOnlyModelViewSet):
@@ -123,123 +247,169 @@ from products.models import Product
 
 
 class ProductImportView(APIView):
-    """
-    Принимает массив товаров от склада в формате:
-    {
-      "rows": [
-        {
-          "goods_id": "...",
-          "count_goods": "...",
-          "price": "...",
-          "discount_price": "...",
-          "code": "...",
-          "name": "...",
-          "barcode": "..."
-        },
-        ...
-      ]
-    }
-    """
     permission_classes = [IsAuthenticated]
 
-    def post(self, request):
-        data = request.data
-        rows = data.get("rows")
-        if not rows or not isinstance(rows, list):
-            return Response({"error": "Ожидается поле 'rows' с массивом товаров"}, status=400)
+    def parse_decimal(self, value):
+        if value in (None, ""):
+            return None
+        try:
+            return Decimal(str(value).replace(",", ".")).quantize(Decimal("0.01"))
+        except (InvalidOperation, ValueError):
+            raise ValueError("Invalid decimal value")
 
+    def normalize_row(self, item):
+        barcode = str(item.get("barcode") or item.get("code") or "").strip()
+        name = str(item.get("name") or "").strip()
+
+        if not barcode or not name:
+            raise ValueError("barcode/code and name are required")
+
+        try:
+            count_goods = int(item.get("count_goods"))
+        except (TypeError, ValueError):
+            raise ValueError("count_goods must be an integer")
+
+        price = self.parse_decimal(item.get("price"))
+        discount_price = self.parse_decimal(item.get("discount_price"))
+
+        if price is None:
+            raise ValueError("price is required")
+
+        if discount_price in (Decimal("0.00"), price):
+            discount_price = None
+
+        return {
+            "barcode": barcode,
+            "name": name,
+            "count": count_goods,
+            "price": price,
+            "discount_price": discount_price,
+        }
+
+    def make_unique_slug(self, name, product_id=None):
+        base_slug = slugify(name or "")[:45] or "product"
+        slug = base_slug
+        counter = 1
+        queryset = Product.objects.filter(slug=slug)
+        if product_id:
+            queryset = queryset.exclude(pk=product_id)
+        while queryset.exists():
+            slug = f"{base_slug}-{counter}"
+            counter += 1
+            queryset = Product.objects.filter(slug=slug)
+            if product_id:
+                queryset = queryset.exclude(pk=product_id)
+        return slug
+
+    def post(self, request):
+        rows = request.data.get("rows")
+        if not rows or not isinstance(rows, list):
+            return Response({"error": "Expected 'rows' list"}, status=400)
+
+        normalized_rows = []
+        errors = []
+        seen_barcodes = set()
+
+        for index, item in enumerate(rows):
+            try:
+                row = self.normalize_row(item)
+            except ValueError as error:
+                errors.append({
+                    "index": index,
+                    "barcode": item.get("barcode") or item.get("code"),
+                    "name": item.get("name"),
+                    "error": str(error),
+                })
+                continue
+
+            if row["barcode"] in seen_barcodes:
+                continue
+            seen_barcodes.add(row["barcode"])
+            normalized_rows.append(row)
+
+        if not normalized_rows:
+            return Response({
+                "received": len(rows),
+                "processed": 0,
+                "created": 0,
+                "updated": 0,
+                "unchanged": 0,
+                "errors_count": len(errors),
+                "errors": errors[:20],
+            }, status=400)
+
+        existing_products = Product.objects.in_bulk(
+            [row["barcode"] for row in normalized_rows],
+            field_name="barcode"
+        )
+
+        created = 0
+        updated = 0
+        unchanged = 0
         results = []
 
-        for item in rows:
-            barcode = item.get("barcode") or item.get("code")
-            name = item.get("name")
-            count_goods = item.get("count_goods")
-            price = item.get("price")
-            discount_price = item.get("discount_price")
+        for row in normalized_rows:
+            product = existing_products.get(row["barcode"])
 
-            # Приводим числа к правильному типу
-            try:
-                count_goods = int(count_goods)
-                price = float(str(price).replace(",", "."))
-                if discount_price is not None:
-                    discount_price = float(str(discount_price).replace(",", "."))
-            except (ValueError, TypeError):
-                results.append({"barcode": barcode, "name": name, "error": "Неправильный формат числовых полей"})
-                continue
-
-            if discount_price in (0, price):
-                discount_price = None
-
-            if not barcode or not name or count_goods is None or price is None:
-                results.append({"barcode": barcode, "name": name, "error": "Поля barcode/code, name, count_goods и price обязательны"})
-                continue
-
-            try:
-                product = Product.objects.get(barcode=barcode)
+            if product:
                 product.set_current_language("ru")
-                updated = False
+                update_fields = []
+                name_changed = product.safe_translation_getter("name") != row["name"]
 
-                if product.safe_translation_getter("name") != name:
-                    product.name = name
-                    updated = True
-                if product.count != count_goods:
-                    product.count = count_goods
-                    updated = True
-                if product.price != price:
-                    product.price = price
-                    updated = True
-                if discount_price is not None and product.discount_price != discount_price:
-                    product.discount_price = discount_price
-                    updated = True
-                elif discount_price is None and product.discount_price is not None:
-                    product.discount_price = None
-                    updated = True
+                if name_changed:
+                    product.name = row["name"]
 
-                if updated:
-                    base_slug = slugify(product.name)[:45]
-                    slug = base_slug
-                    counter = 1
-                    while Product.objects.filter(slug=slug).exclude(pk=product.pk).exists():
-                        slug = f"{base_slug}-{counter}"
-                        counter += 1
-                    product.slug = slug
-                    product.save()
+                if product.count != row["count"]:
+                    product.count = row["count"]
+                    update_fields.append("count")
 
-                results.append({"barcode": barcode, "created": False, "product_id": product.id})
+                if product.price != row["price"]:
+                    product.price = row["price"]
+                    update_fields.append("price")
 
-            except Product.DoesNotExist:
-                try:
-                    product = Product(
-                        barcode=barcode,
-                        count=count_goods,
-                        price=price,
-                        discount_price=discount_price
-                    )
-                    product.save()
-                    product.set_current_language("ru")
-                    product.name = name
+                if product.discount_price != row["discount_price"]:
+                    product.discount_price = row["discount_price"]
+                    update_fields.append("discount_price")
 
-                    base_slug = slugify(name)[:45]
-                    slug = base_slug
-                    counter = 1
-                    while Product.objects.filter(slug=slug).exclude(pk=product.pk).exists():
-                        slug = f"{base_slug}-{counter}"
-                        counter += 1
-                    product.slug = slug
-                    product.save()
+                if name_changed and not product.slug:
+                    product.slug = self.make_unique_slug(row["name"], product.id)
+                    update_fields.append("slug")
 
-                    results.append({"barcode": barcode, "created": True, "product_id": product.id})
-
-                except Exception as e:
-                    results.append({"barcode": barcode, "name": name, "error": f"Ошибка при создании: {str(e)}"})
-                    continue
-
-            except Exception as e:
-                results.append({"barcode": barcode, "name": name, "error": f"Ошибка при обновлении: {str(e)}"})
+                if name_changed or update_fields:
+                    product.save(update_fields=list(dict.fromkeys(update_fields)) or None)
+                    updated += 1
+                    results.append({"barcode": row["barcode"], "created": False, "updated": True, "product_id": product.id})
+                else:
+                    unchanged += 1
+                    results.append({"barcode": row["barcode"], "created": False, "updated": False, "product_id": product.id})
                 continue
 
-        return Response({"results": results}, status=200)
+            try:
+                product = Product(
+                    barcode=row["barcode"],
+                    count=row["count"],
+                    price=row["price"],
+                    discount_price=row["discount_price"],
+                    slug=self.make_unique_slug(row["name"]),
+                )
+                product.set_current_language("ru")
+                product.name = row["name"]
+                product.save()
+                created += 1
+                results.append({"barcode": row["barcode"], "created": True, "updated": True, "product_id": product.id})
+            except Exception as error:
+                errors.append({"barcode": row["barcode"], "name": row["name"], "error": str(error)})
 
+        return Response({
+            "received": len(rows),
+            "processed": len(normalized_rows),
+            "created": created,
+            "updated": updated,
+            "unchanged": unchanged,
+            "errors_count": len(errors),
+            "errors": errors[:20],
+            "results": results[:50],
+        }, status=200)
 from django.contrib.postgres.search import TrigramSimilarity, TrigramWordSimilarity
 from django.db.models import Q
 from rest_framework.views import APIView
@@ -461,300 +631,438 @@ WORD_MAP = {
 }
 
 
+def normalize_search_text(value):
+	value = str(value or "").lower().replace("ё", "е")
+	value = re.sub(r"[^\w\s]+", " ", value, flags=re.UNICODE)
+	return re.sub(r"\s+", " ", value).strip()
+
+
+def add_search_variant(variants, value):
+	normalized = normalize_search_text(value)
+	if normalized and normalized not in variants:
+		variants.append(normalized)
+
+
+def build_bidirectional_word_map():
+	search_map = {}
+	for key, value in WORD_MAP.items():
+		key = normalize_search_text(key)
+		value = normalize_search_text(value)
+		if not key or not value:
+			continue
+		search_map[key] = value
+		search_map.setdefault(value, key)
+	return search_map
+
+
+STATIC_SEARCH_WORD_MAP = build_bidirectional_word_map()
+
+
+def split_alias_terms(value):
+	return [
+		term.strip()
+		for term in re.split(r"[,;\n\r]+", value or "")
+		if term.strip()
+	]
+
+
+def get_search_word_map():
+	search_map = dict(STATIC_SEARCH_WORD_MAP)
+	try:
+		for alias in SearchAlias.objects.filter(active=True):
+			term = normalize_search_text(alias.term)
+			if not term:
+				continue
+			for raw_alias in split_alias_terms(alias.aliases):
+				alias_term = normalize_search_text(raw_alias)
+				if not alias_term:
+					continue
+				search_map[alias_term] = term
+				search_map.setdefault(term, alias_term)
+	except Exception:
+		pass
+	return search_map
+
+
 def transliterate_query(query):
-	query = query.strip()
-	variants = [query]
+	search_word_map = get_search_word_map()
+	variants = []
+	add_search_variant(variants, query)
 
-	# транслит ru → lat
-	try:
-		lat = translit(query, 'ru', reversed=True)
-		if lat != query:
-			variants.append(lat)
-	except:
-		pass
-
-	# транслит lat → ru
-	try:
-		ru = translit(query, 'ru')
-		if ru != query:
-			variants.append(ru)
-	except:
-		pass
-
-    # замена слов по словарю
-	words = query.lower().split()
-	mapped_words = [WORD_MAP.get(w, w) for w in words]
-	if mapped_words != words:
-		mapped = ' '.join(mapped_words)
-		variants.append(mapped)
+	for value in list(variants):
 		try:
-			lat2 = translit(mapped, 'ru', reversed=True)
-			if lat2 not in variants:
-				variants.append(lat2)
-		except:
+			add_search_variant(variants, translit(value, "ru", reversed=True))
+		except Exception:
+			pass
+		try:
+			add_search_variant(variants, translit(value, "ru"))
+		except Exception:
 			pass
 
-    # замена многословных фраз из словаря
-	query_lower = query.lower()
-	for key, value in WORD_MAP.items():
-		if ' ' in key and key in query_lower:
-			replaced = query_lower.replace(key, value)
-			if replaced not in variants:
-				variants.append(replaced)
-				try:
-					lat3 = translit(replaced, 'ru', reversed=True)
-					if lat3 not in variants:
-						variants.append(lat3)
-				except:
-					pass
+	for variant in list(variants):
+		words = variant.split()
+		mapped_words = [search_word_map.get(word, word) for word in words]
+		add_search_variant(variants, " ".join(mapped_words))
 
-	return list(set(v.strip() for v in variants if v and v.strip()))
+		replaced = variant
+		for key, value in search_word_map.items():
+			if key in replaced:
+				replaced = replaced.replace(key, value)
+		add_search_variant(variants, replaced)
+
+	for value in list(variants):
+		try:
+			add_search_variant(variants, translit(value, "ru", reversed=True))
+		except Exception:
+			pass
+		try:
+			add_search_variant(variants, translit(value, "ru"))
+		except Exception:
+			pass
+
+	return variants
+
+
+def phrase_alias_variants(query):
+	search_word_map = get_search_word_map()
+	variants = []
+	add_search_variant(variants, query)
+
+	alias = search_word_map.get(query)
+	if alias and len(alias.split()) > 1:
+		add_search_variant(variants, alias)
+
+	for value in list(variants):
+		try:
+			add_search_variant(variants, translit(value, "ru", reversed=True))
+		except Exception:
+			pass
+		try:
+			add_search_variant(variants, translit(value, "ru"))
+		except Exception:
+			pass
+
+	return [variant for variant in variants if len(variant.split()) > 1]
+
+
+def get_translation_name(obj):
+	return obj.safe_translation_getter("name", any_language=True) or ""
+
+
+def build_words_query(variants, fields, require_all_words=True):
+	query = Q()
+	for variant in variants:
+		words = [word for word in variant.split() if len(word) >= 2]
+		if not words:
+			continue
+
+		variant_query = Q()
+		for word in words:
+			word_query = Q()
+			for field in fields:
+				word_query |= Q(**{f"{field}__icontains": word})
+
+			if require_all_words:
+				variant_query &= word_query
+			else:
+				variant_query |= word_query
+
+		query |= variant_query
+	return query
+
+
+def score_text(value, variants, weight):
+	text = normalize_search_text(value)
+	if not text:
+		return 0
+
+	text_words = text.split()
+	best = 0
+	for index, variant in enumerate(variants):
+		words = [word for word in variant.split() if word]
+		if not words:
+			continue
+
+		order_bonus = max(0, 20 - index)
+		all_words_match = all(
+			word in text_words or any(token.startswith(word) for token in text_words if len(word) >= 3)
+			for word in words
+		)
+		any_word_match = any(
+			word in text_words or any(token.startswith(word) for token in text_words if len(word) >= 3)
+			for word in words
+		)
+
+		if text == variant:
+			best = max(best, weight + 90 + order_bonus)
+		elif text.startswith(variant):
+			best = max(best, weight + 65 + order_bonus)
+		elif len(words) > 1 and variant in text:
+			best = max(best, weight + 45 + order_bonus)
+		elif all_words_match:
+			best = max(best, weight + 30 + order_bonus)
+		elif any_word_match and len(words) == 1:
+			best = max(best, weight + 12 + order_bonus)
+		else:
+			ratio = SequenceMatcher(None, text, variant).ratio()
+			if ratio >= 0.72:
+				best = max(best, weight + int(ratio * 25) + order_bonus)
+	return best
+
+
+def strict_multiword_match(value, variants):
+	text = normalize_search_text(value)
+	if not text:
+		return False
+
+	text_words = text.split()
+	for variant in variants:
+		words = [word for word in variant.split() if word]
+		if len(words) < 2:
+			continue
+		if variant in text:
+			return True
+		if all(
+			word in text_words or any(token.startswith(word) for token in text_words if len(word) >= 3)
+			for word in words
+		):
+			return True
+	return False
+
+
+def unique_by_id(items):
+	result = []
+	seen = set()
+	for item in items:
+		if item.id in seen:
+			continue
+		seen.add(item.id)
+		result.append(item)
+	return result
+
+
+def sort_scored(items, scorer, limit):
+	scored = []
+	for item in unique_by_id(items):
+		score = scorer(item)
+		if score > 0:
+			scored.append((score, item.id, item))
+	return [item for score, item_id, item in sorted(scored, key=lambda row: (-row[0], row[1]))[:limit]]
+
+
+def get_trigram_candidates(query, limit):
+	candidates = {
+		"products": [],
+		"categories": [],
+		"brands": [],
+	}
+
+	try:
+		candidates["products"] = list(
+			Product.objects.language(None)
+			.select_related("brand", "category")
+			.annotate(search_similarity=TrigramSimilarity("translations__name", query))
+			.filter(search_similarity__gt=0.08)
+			.distinct()[:limit]
+		)
+	except Exception:
+		pass
+
+	try:
+		candidates["categories"] = list(
+			Category.objects.language(None)
+			.annotate(search_similarity=TrigramSimilarity("translations__name", query))
+			.filter(search_similarity__gt=0.08)
+			.distinct()[:limit]
+		)
+	except Exception:
+		pass
+
+	try:
+		candidates["brands"] = list(
+			Brand.objects
+			.annotate(search_similarity=TrigramSimilarity("name", query))
+			.filter(search_similarity__gt=0.08)
+			.distinct()[:limit]
+		)
+	except Exception:
+		pass
+
+	return candidates
+
+
+def run_catalog_search(raw_query, limit=10, full=False):
+	query = normalize_search_text(raw_query)
+	if not query or len(query.replace(" ", "")) < 3:
+		return {
+			"products": [],
+			"categories": [],
+			"brands": [],
+		}
+
+	limit = max(1, min(int(limit or 10), 1000))
+	candidate_limit = max(limit * 5, 50)
+	variants = transliterate_query(query)
+	query_word_count = len(query.split())
+
+	if query_word_count > 1:
+		variants = phrase_alias_variants(query) or [variant for variant in variants if len(variant.split()) > 1] or [query]
+
+	product_fields = [
+		"translations__name",
+		"brand__name",
+		"category__translations__name",
+		"slug",
+		"barcode",
+	]
+	category_fields = ["translations__name", "slug"]
+	brand_fields = ["name", "slug"]
+
+	product_query = build_words_query(variants, product_fields, require_all_words=True)
+	category_query = build_words_query(variants, category_fields, require_all_words=True)
+	brand_query = build_words_query(variants, brand_fields, require_all_words=True)
+
+	if query_word_count == 1:
+		product_query |= build_words_query(variants, product_fields, require_all_words=False)
+		category_query |= build_words_query(variants, category_fields, require_all_words=False)
+		brand_query |= build_words_query(variants, brand_fields, require_all_words=False)
+
+	products = list(
+		Product.objects.language(None)
+		.select_related("brand", "category")
+		.filter(product_query)
+		.distinct()[:candidate_limit]
+	)
+	categories = list(
+		Category.objects.language(None)
+		.filter(category_query)
+		.distinct()[:candidate_limit]
+	)
+	brands = list(
+		Brand.objects
+		.filter(brand_query)
+		.distinct()[:candidate_limit]
+	)
+
+	if full:
+		trigram = get_trigram_candidates(query, candidate_limit)
+		products.extend(trigram["products"])
+		categories.extend(trigram["categories"])
+		brands.extend(trigram["brands"])
+
+	if query_word_count > 1:
+		products = [
+			product for product in products
+			if strict_multiword_match(
+				" ".join([
+					get_translation_name(product),
+					product.brand.name if product.brand else "",
+					product.slug or "",
+				]),
+				variants
+			)
+		]
+		categories = [
+			category for category in categories
+			if strict_multiword_match(
+				" ".join([get_translation_name(category), category.slug or ""]),
+				variants
+			)
+		]
+		brands = [
+			brand for brand in brands
+			if strict_multiword_match(" ".join([brand.name or "", brand.slug or ""]), variants)
+		]
+
+	def product_score(product):
+		score = max(
+			score_text(get_translation_name(product), variants, 120),
+			score_text(product.brand.name if product.brand else "", variants, 100),
+			score_text(get_translation_name(product.category) if product.category else "", variants, 55),
+			score_text(product.slug, variants, 75),
+			score_text(product.barcode, variants, 80),
+		)
+		if product.count > 0:
+			score += 30
+		if product.isRecommended:
+			score += 2
+		return score
+
+	def category_score(category):
+		return max(
+			score_text(get_translation_name(category), variants, 90),
+			score_text(category.slug, variants, 55),
+		)
+
+	def brand_score(brand):
+		return max(
+			score_text(brand.name, variants, 110),
+			score_text(brand.slug, variants, 70),
+		)
+
+	return {
+		"products": sort_scored(products, product_score, limit),
+		"categories": sort_scored(categories, category_score, limit),
+		"brands": sort_scored(brands, brand_score, limit),
+	}
+
+
+def log_search_query(raw_query, source, results):
+	try:
+		SearchQueryLog.objects.create(
+			query=str(raw_query or "")[:255],
+			normalized_query=normalize_search_text(raw_query)[:255],
+			source=source,
+			products_count=len(results.get("products", [])),
+			categories_count=len(results.get("categories", [])),
+			brands_count=len(results.get("brands", [])),
+		)
+	except Exception:
+		pass
 
 
 class GlobalSearchView(APIView):
 	permission_classes = [AllowAny]
 
-	MIN_QUERY_LENGTH = 3
-
 	def get(self, request):
-		query = (request.GET.get("q") or request.GET.get("search") or "").strip()
-		limit = int(request.GET.get("limit", 3))
-
-		# 🚨 защита от поиска по 1 символу
-		if not query or len(query.replace(' ', '')) < self.MIN_QUERY_LENGTH:
-			return Response({
-				"products": [],
-				"categories": [],
-				"brands": []
-			})
-
-		all_variants = transliterate_query(query)
-
-		# ========================
-		# PRODUCTS
-		# ========================
-		def search_products():
-			qs = Product.objects.language(None)
-
-			# AND поиск
-			for variant in all_variants:
-				words = variant.lower().split()
-
-				q = Q()
-				for word in words:
-					q &= Q(translations__name__icontains=word)
-
-				results = list(
-					qs.filter(q)
-					.distinct()[:limit]
-				)
-
-				if results:
-					return results
-
-			# OR fallback
-			for variant in all_variants:
-				words = [w for w in variant.lower().split() if len(w) > 3]  # только слова длиннее 3 символов
-				if not words:
-					continue
-				q = Q()
-				for word in words:
-					q |= Q(translations__name__icontains=word)
-				results = list(qs.filter(q).distinct()[:limit])
-				if results:
-					return results
-
-			return []
-
-		# ========================
-		# BRANDS
-		# ========================
-		def search_brands():
-			qs = Brand.objects.all()
-
-			# AND поиск
-			for variant in all_variants:
-				words = variant.lower().split()
-
-				q = Q()
-				for word in words:
-					q &= Q(name__icontains=word)
-
-				results = list(
-					qs.filter(q)
-					.distinct()[:limit]
-				)
-
-				if results:
-					return results
-
-			# OR fallback
-			for variant in all_variants:
-				words = [w for w in variant.lower().split() if len(w) > 3]  # только слова длиннее 3 символов
-				if not words:
-					continue
-				q = Q()
-				for word in words:
-					q |= Q(translations__name__icontains=word)
-				results = list(qs.filter(q).distinct()[:limit])
-				if results:
-					return results
-
-			return []
-
-		# ========================
-		# CATEGORIES
-		# ========================
-		def search_categories():
-			qs = Category.objects.language(None)
-
-			# AND поиск
-			for variant in all_variants:
-				words = variant.lower().split()
-
-				q = Q()
-				for word in words:
-					q &= Q(translations__name__icontains=word)
-
-				results = list(
-					qs.filter(q).distinct()
-				)
-
-				if results:
-					return results
-
-			# OR fallback
-			for variant in all_variants:
-				words = [w for w in variant.lower().split() if len(w) > 3]  # только слова длиннее 3 символов
-				if not words:
-					continue
-				q = Q()
-				for word in words:
-					q |= Q(translations__name__icontains=word)
-				results = list(qs.filter(q).distinct()[:limit])
-				if results:
-					return results
-
-			return []
-
-		# ========================
-		# SEARCH
-		# ========================
-		exact_products = search_products()
-		exact_brands = search_brands()
-		categories_list = search_categories()
-
-		# ========================
-		# CATEGORY TREE
-		# ========================
-		categories_final = []
-
-		parent_ids = [
-			c.id for c in categories_list
-			if c.parent_id is None
-		]
-
-		child_parent_ids = [
-			c.parent_id for c in categories_list
-			if c.parent_id is not None
-		]
-
-		if parent_ids:
-			parents_qs = Category.objects.filter(
-				id__in=parent_ids
-			)
-		else:
-			parents_qs = Category.objects.filter(
-				id__in=child_parent_ids
-			)
-
-		children = Category.objects.filter(
-			parent__in=parents_qs
-		)
-
-		for parent in parents_qs[:limit]:
-			parent_children = children.filter(
-				parent=parent
-			)[:limit]
-
-			parent_data = CategorySerializer(parent).data
-
-			parent_data["children"] = CategorySerializer(
-				parent_children,
-				many=True
-			).data
-
-			categories_final.append(parent_data)
+		query = request.GET.get("q") or request.GET.get("search", "")
+		limit = request.GET.get("limit", 3)
+		results = run_catalog_search(query, limit=limit, full=False)
+		log_search_query(query, "quick", results)
 
 		return Response({
 			"products": ProductSerializer(
-				exact_products,
+				results["products"],
 				many=True,
 				context={"request": request}
 			).data,
-
-			"categories": categories_final,
-
+			"categories": CategorySerializer(
+				results["categories"],
+				many=True,
+				context={"request": request}
+			).data,
 			"brands": BrandSerializer(
-				exact_brands,
+				results["brands"],
 				many=True,
 				context={"request": request}
 			).data,
 		})
-    
 
 
 class GlobalSearchFullView(APIView):
-    """
-    Полный поиск с поддержкой триграмм и более точного релевантного порядка.
-    """
-    permission_classes = [AllowAny]
+	permission_classes = [AllowAny]
 
-    def get(self, request):
-        query = request.GET.get("q") or request.GET.get("search", "")
-        query = query.strip()
-        lang = request.GET.get("lang", "ru")
-        limit = int(request.GET.get("limit", 10))
+	def get(self, request):
+		query = request.GET.get("q") or request.GET.get("search", "")
+		limit = request.GET.get("limit", 10)
+		results = run_catalog_search(query, limit=limit, full=True)
+		log_search_query(query, "full", results)
 
-        if not query:
-            return Response({"products": [], "categories": [], "brands": []})
-
-        # --- Категории ---
-        categories = Category.objects.language(lang).annotate(
-            similarity=TrigramSimilarity(f"translations__{lang}__name", query)
-        ).annotate(
-            relevance=F("similarity")
-        ).filter(
-            Q(translations__name__icontains=query) | Q(similarity__gt=0.05)
-        ).distinct().order_by("-relevance")[:limit]
-
-        # --- Бренды ---
-        brands = Brand.objects.annotate(
-            similarity=TrigramSimilarity("name", query)
-        ).annotate(
-            relevance=F("similarity")
-        ).filter(
-            Q(name__icontains=query) | Q(similarity__gt=0.05)
-        ).order_by("-relevance")[:limit]
-
-        # --- Товары ---
-        products = Product.objects.language(lang).annotate(
-            similarity=TrigramSimilarity(f"translations__{lang}__name", query)
-        ).annotate(
-            relevance=F("similarity")
-        ).filter(
-            Q(translations__name__icontains=query) |
-            Q(slug__icontains=query) |
-            Q(similarity__gt=0.05)
-        ).distinct().order_by("-relevance")[:limit]
-
-        return Response({
-            "products": ProductSerializer(products, many=True).data,
-            "categories": CategorySerializer(categories, many=True).data,
-            "brands": BrandSerializer(brands, many=True).data,
-        })
-    
-	
+		return Response({
+			"products": ProductSerializer(results["products"], many=True, context={"request": request}).data,
+			"categories": CategorySerializer(results["categories"], many=True, context={"request": request}).data,
+			"brands": BrandSerializer(results["brands"], many=True, context={"request": request}).data,
+		})
 
 class CreateOrderView(GenericAPIView):
     permission_classes = [AllowAny]
@@ -798,6 +1106,8 @@ class CreateOrderView(GenericAPIView):
                 quantity=item["quantity"],
                 price=price,
             )
+
+        notify_admins_new_order(order)
 
         return Response(
             {"success": True, "order_id": order.id},

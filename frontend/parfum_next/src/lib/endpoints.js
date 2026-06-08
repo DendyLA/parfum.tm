@@ -168,6 +168,11 @@ export async function getPromotions({ page = 1, pageSize = 10 } = {}) {
 	return await apiFetch(`/promotions/?${params.toString()}`);
 }
 
+export async function getPromotionBySlug(slug) {
+	if (!slug) throw new Error("Promotion slug is required");
+	return await apiFetch(`/promotions/by-slug/${slug}/`);
+}
+
 
 /**
  * Поиск по товарам, категориям и брендам
@@ -180,8 +185,9 @@ export async function searchProducts(query, limit = 3, full = false) {
     if (!query) return { products: [], categories: [], brands: [] };
     const params = new URLSearchParams();
     params.append("search", query);
-    if (!full) params.append("limit", limit);
-    const data = await apiFetch(`/products/search/?${params.toString()}`);
+    params.append("limit", limit);
+    const endpoint = full ? "/products/search/full" : "/products/search/";
+    const data = await apiFetch(`${endpoint}?${params.toString()}`);
     return {
         products: data.products || [],
         categories: data.categories || [],

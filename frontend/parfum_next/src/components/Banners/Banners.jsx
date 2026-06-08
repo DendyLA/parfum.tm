@@ -5,17 +5,30 @@ import Image from "next/image";
 import Skeleton from "@mui/material/Skeleton";
 import { Swiper, SwiperSlide } from "swiper/react";
 import { Navigation, Pagination, A11y, Autoplay } from "swiper/modules";
+import { useLocale } from "@/context/LocaleContext";
 import "swiper/css";
 import "swiper/css/navigation";
 import "swiper/css/pagination";
 import styles from "./Banners.module.scss";
 
 export default function Banners({ slides = [] }) {
+    const { locale } = useLocale();
+
+    const withLocale = (link) => {
+        if (!link || link === "#") return "#";
+        if (/^https?:\/\//.test(link)) return link;
+        if (link.startsWith(`/${locale}/`)) return link;
+        return `/${locale}${link.startsWith("/") ? link : `/${link}`}`;
+    };
+
     const items = slides?.map((promo) => ({
         id: promo.id,
         title: promo.translations?.title || "Promo",
         image: promo.image,
-        link: promo.translations?.link || "#",
+        link: withLocale(
+            promo.link ||
+            (promo.products_count > 0 && promo.slug ? `/promotions/${promo.slug}` : "#")
+        ),
     })) || [];
 
     // ✅ Инициализируем сразу false для всех
