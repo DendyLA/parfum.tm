@@ -89,7 +89,11 @@ def send_expo_push_messages(messages):
 
 
 def send_campaign(campaign):
-	if campaign.promotion_id and "category=" not in campaign.promotion.get_link():
+	if (
+		campaign.promotion_id
+		and "category=" not in campaign.promotion.get_link()
+		and not campaign.promotion.products.exists()
+	):
 		campaign.total_tokens = 0
 		campaign.success_count = 0
 		campaign.failure_count = 0

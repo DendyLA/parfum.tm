@@ -81,6 +81,7 @@ class ProductAdmin(nested_admin.NestedModelAdmin, TranslatableAdmin):
         "name",
         "price",
         "discount_price",
+        "isNew",
         "isOnSale",
         "count",
         "image_preview",
@@ -88,14 +89,14 @@ class ProductAdmin(nested_admin.NestedModelAdmin, TranslatableAdmin):
     )
 
     search_fields = ("translations__name", "barcode")
-    list_filter = ("category", "brand", "isOnSale")
+    list_filter = ("category", "brand", "isNew", "isOnSale")
     readonly_fields = ("barcode", "created_at", "updated_at", "slug", "image_preview")
-    list_editable = ("price", "discount_price", "isOnSale")
+    list_editable = ("price", "discount_price", "isNew", "isOnSale")
     list_per_page = 10
 
     fieldsets = (
         ("Основная информация", {
-            "fields": ("name", "description", "isRecommended")
+            "fields": ("name", "description", "isRecommended", "isNew")
         }),
         ("Цены и наличие", {
             "fields": ("price", "discount_price", "count", "isOnSale",)

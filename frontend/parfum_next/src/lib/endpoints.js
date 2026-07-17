@@ -14,6 +14,7 @@ export async function getProducts({
 	min_price,
 	max_price,
 	has_discount,
+	is_new,
 	ordering,
 	is_recommended,
 	in_stock, // <- новый параметр для фильтрации по count
@@ -31,6 +32,7 @@ export async function getProducts({
 	if (min_price !== undefined) params.append("min_price", min_price);
 	if (max_price !== undefined) params.append("max_price", max_price);
 	if (has_discount !== undefined) params.append("has_discount", has_discount);
+	if (is_new !== undefined) params.append("is_new", is_new);
 	if (is_recommended !== undefined && is_recommended !== null) {
 		params.append("is_recommended", is_recommended);
 	}

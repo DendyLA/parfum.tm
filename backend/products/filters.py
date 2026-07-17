@@ -10,13 +10,29 @@ class ProductFilter(filters.FilterSet):
 	min_price = filters.NumberFilter(method="filter_min_price")
 	max_price = filters.NumberFilter(method="filter_max_price")
 	has_discount = filters.BooleanFilter(method="filter_has_discount")
+	is_new = filters.BooleanFilter(field_name="isNew")
+	isNew = filters.BooleanFilter(field_name="isNew")
 	is_recommended = filters.BooleanFilter(field_name="isRecommended")
+	isRecommended = filters.BooleanFilter(field_name="isRecommended")
 	in_stock = filters.BooleanFilter(method="filter_in_stock")
 	on_sale = filters.BooleanFilter(field_name="isOnSale")
+	isOnSale = filters.BooleanFilter(field_name="isOnSale")
 
 	class Meta:
 		model = Product
-		fields = ["category", "brand", "barcode"]
+		fields = [
+			"category",
+			"brand",
+			"barcode",
+			"is_new",
+			"isNew",
+			"is_recommended",
+			"isRecommended",
+			"in_stock",
+			"on_sale",
+			"isOnSale",
+			"has_discount",
+		]
 
 	def annotate_effective_price(self, queryset):
 		return queryset.annotate(

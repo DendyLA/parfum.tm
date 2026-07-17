@@ -110,6 +110,12 @@ class PromotionViewSet(ReadOnlyModelViewSet):
     }
 
 
+    def get_serializer_class(self):
+        if self.action == "retrieve":
+            return PromotionDetailSerializer
+        return PromotionSerializer
+
+
 class CurrentPromotionView(APIView):
 	permission_classes = [AllowAny]
 
@@ -122,6 +128,9 @@ class CurrentPromotionView(APIView):
 				"text": None,
 				"image": None,
 				"link": "",
+				"slug": "",
+				"link_type": "",
+				"products_count": 0,
 			})
 
 		title = promotion.safe_translation_getter("title", any_language=True) or "Что нового"
@@ -134,6 +143,9 @@ class CurrentPromotionView(APIView):
 			"text": strip_tags(description).strip(),
 			"image": image,
 			"link": promotion.get_link(),
+			"slug": promotion.slug,
+			"link_type": promotion.link_type,
+			"products_count": promotion.products.filter(count__gt=0, price__gt=0).count(),
 		})
 
 

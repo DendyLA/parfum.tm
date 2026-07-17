@@ -16,7 +16,7 @@ export default async function Home({ params }) {
         getPromotions(),
         getDiscountProducts(5),
         getProducts({ pageSize: 5, is_recommended: true, in_stock: true }),
-        getProducts({ pageSize: 5, ordering: '-created_at', in_stock: true }),
+        getProducts({ pageSize: 5, is_new: true, in_stock: true }),
     ]);
 
     return (
@@ -32,7 +32,12 @@ export default async function Home({ params }) {
             </Suspense>
 
             <Suspense fallback={<SkeletonList count={5} />}>
-                <ProductSection title={messages.new} products={newProducts} />
+                <ProductSection
+                    title={messages.new}
+                    products={newProducts}
+                    viewAllHref={`/${locale}/new`}
+                    viewAllLabel={messages.viewAllNew}
+                />
             </Suspense>
 
             {discountProducts?.length > 0 && (

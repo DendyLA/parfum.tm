@@ -138,7 +138,7 @@ class PromotionSerializer(TranslatableModelSerializer):
         return obj.get_link()
 
     def get_products_count(self, obj):
-        return obj.products.count()
+        return obj.products.filter(count__gt=0, price__gt=0).count()
 
 
 class PromotionDetailSerializer(PromotionSerializer):
@@ -148,7 +148,7 @@ class PromotionDetailSerializer(PromotionSerializer):
         fields = PromotionSerializer.Meta.fields + ("products",)
 
     def get_products(self, obj):
-        queryset = obj.products.filter(count__gt=0).select_related("brand", "category")
+        queryset = obj.products.filter(count__gt=0, price__gt=0).select_related("brand", "category")
         return ProductSerializer(queryset, many=True, context=self.context).data
 
 

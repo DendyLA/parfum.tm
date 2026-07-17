@@ -6,6 +6,7 @@ import RouteLoader from "../../loading";
 import { LocaleProvider } from "@/context/LocaleContext";
 import ScrollToTop from "@/components/ScrollTop/ScrollTop";
 import ToTop from "@/components/ToTop/ToTop";
+import Script from "next/script";
 
 import ruMeta from "@/messages/meta/ru.json";
 import tkMeta from "@/messages/meta/tk.json";
@@ -56,6 +57,18 @@ export default function LocaleLayout({ children, params }) {
 	return (
 		<html lang={locale}>
 			<body>
+				<Script
+					src="https://www.googletagmanager.com/gtag/js?id=G-8Z1KGFWG5K"
+					strategy="afterInteractive"
+				/>
+				<Script id="google-analytics" strategy="afterInteractive">
+					{`
+						window.dataLayer = window.dataLayer || [];
+						function gtag(){dataLayer.push(arguments);}
+						gtag('js', new Date());
+						gtag('config', 'G-8Z1KGFWG5K');
+					`}
+				</Script>
 				<LocaleProvider>
 					<ToTop />
 					<Header />

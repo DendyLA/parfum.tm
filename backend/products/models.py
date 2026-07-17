@@ -101,6 +101,7 @@ class Product(TranslatableModel):
 	brand = models.ForeignKey(Brand, on_delete=models.SET_NULL, null=True, blank=True, verbose_name="Бренд", help_text="Выберите бренд товара")
 	price = models.DecimalField(max_digits=10, decimal_places=2, default=0, verbose_name="Цена", help_text="Напишите Цену без скидки")
 	isRecommended = models.BooleanField(default=False, verbose_name="Рекомендуемый товар", help_text="Отметьте, если товар рекомендуется")
+	isNew = models.BooleanField(default=False, verbose_name="Новинка", help_text="Показывать товар в новинках")
 	isOnSale = models.BooleanField(
 		default=False,
 		verbose_name="Акционный товар",
