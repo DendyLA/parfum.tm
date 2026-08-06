@@ -4,6 +4,7 @@ import Footer from "@/components/Footer/Footer";
 import MobileNav from "@/components/mobileNav/MobileNav";
 import RouteLoader from "../../loading";
 import { LocaleProvider } from "@/context/LocaleContext";
+import { NavigationHistoryProvider } from "@/context/NavigationHistoryContext";
 import ScrollToTop from "@/components/ScrollTop/ScrollTop";
 import ToTop from "@/components/ToTop/ToTop";
 import Script from "next/script";
@@ -70,15 +71,17 @@ export default function LocaleLayout({ children, params }) {
 					`}
 				</Script>
 				<LocaleProvider>
-					<ToTop />
-					<Header />
-					<RouteLoader />
+					<NavigationHistoryProvider>
+						<ToTop />
+						<Header />
+						<RouteLoader />
 
-					<main>{children}</main>
+						<main>{children}</main>
 
-					<Footer />
-					<MobileNav />
-					<ScrollToTop />
+						<Footer />
+						<MobileNav />
+						<ScrollToTop />
+					</NavigationHistoryProvider>
 				</LocaleProvider>
 			</body>
 		</html>

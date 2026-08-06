@@ -2,6 +2,14 @@
 
 .breadcrumbs{
 	text-transform: capitalize;
+	&__inner{
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		gap: 2rem;
+		min-height: 2.4rem;
+	}
+
 	ol{
 		display: flex;	
 		justify-content: center;
@@ -18,12 +26,41 @@
 	
 }
 
+.backButton{
+	display: inline-flex;
+	align-items: center;
+	gap: .6rem;
+	color: $color-secondary;
+	font: $brand-name;
+	text-transform: none;
+	white-space: nowrap;
+	transition: color .3s, opacity .3s;
+
+	svg{
+		flex: 0 0 auto;
+	}
+
+	&:hover{
+		color: $color-primary;
+	}
+}
+
 
 
 @media (max-width: 362px){
 	.breadcrumbs{
+		&__inner{
+			align-items: flex-start;
+			justify-content: flex-start;
+			gap: 1.2rem;
+			overflow-x: auto;
+			padding: 0 1.5rem;
+		}
+
 		ol{
 			font-size: 1.3rem;
+			justify-content: flex-start;
+			white-space: nowrap;
 		}
 	}
 
