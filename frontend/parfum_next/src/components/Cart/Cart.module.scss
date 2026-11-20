@@ -40,11 +40,15 @@
 	}
 
 	&__close{
+		border: 0;
+		padding: .4rem;
+		color: inherit;
 		cursor: pointer;
 		transition: all .4s;
 		&:hover{
 			opacity: .6;
 		}
+		&:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 	}
 	&__list{
 		overflow-y: auto;

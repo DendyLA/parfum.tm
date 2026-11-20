@@ -3,18 +3,23 @@
 .breadcrumbs{
 	text-transform: capitalize;
 	&__inner{
-		display: flex;
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) minmax(0, auto) minmax(0, 1fr);
 		align-items: center;
-		justify-content: center;
 		gap: 2rem;
 		min-height: 2.4rem;
 	}
 
 	ol{
+		grid-column: 2;
 		display: flex;	
 		justify-content: center;
 		font: $brand-name;
 		gap: 1rem;
+		min-width: 0;
+		max-width: 100%;
+		overflow-x: auto;
+		white-space: nowrap;
 		li{
 			display: flex;
 			gap: 1rem;
@@ -27,6 +32,8 @@
 }
 
 .backButton{
+	grid-column: 1;
+	justify-self: start;
 	display: inline-flex;
 	align-items: center;
 	gap: .6rem;
@@ -47,21 +54,23 @@
 
 
 
-@media (max-width: 362px){
+@media (max-width: 767px){
 	.breadcrumbs{
 		&__inner{
-			align-items: flex-start;
+			display: flex;
+			align-items: center;
 			justify-content: flex-start;
-			gap: 1.2rem;
-			overflow-x: auto;
-			padding: 0 1.5rem;
+			min-height: 3.2rem;
+			padding: 0;
+			overflow: visible;
 		}
 
 		ol{
-			font-size: 1.3rem;
-			justify-content: flex-start;
-			white-space: nowrap;
+			display: none;
 		}
 	}
 
+	.backButton{
+		font-size: 1.4rem;
+	}
 }

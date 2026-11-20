@@ -1,0 +1,95 @@
+@import '../../styles/variables';
+
+.floatingActions {
+	position: fixed;
+	right: 2.4rem;
+	bottom: 9rem;
+	z-index: 800;
+	display: flex;
+	flex-direction: column;
+	align-items: flex-end;
+	gap: 1.2rem;
+
+	&__search {
+		position: relative;
+		display: flex;
+		justify-content: flex-end;
+	}
+
+	&__panel {
+		position: absolute;
+		right: 0;
+		bottom: calc(100% + 1rem);
+		width: min(38rem, calc(100vw - 4.8rem));
+		background: #fff;
+		border: 1px solid #e5e5e5;
+		border-radius: 8px;
+		box-shadow: 0 18px 45px rgba(0, 0, 0, .16);
+		padding: 1rem;
+	}
+
+	&__inputWrap {
+		position: relative;
+	}
+
+	&__input {
+		width: 100%;
+		border: 1px solid #dbdbdb;
+		border-radius: 6px;
+		padding: 1rem 4rem 1rem 1.3rem;
+		font: $product-desc;
+		outline: none;
+
+		&:focus {
+			border-color: #212121;
+		}
+	}
+
+	&__clear {
+		position: absolute;
+		top: 50%;
+		right: 1rem;
+		width: 2.4rem;
+		height: 2.4rem;
+		border: 0;
+		background: transparent;
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		cursor: pointer;
+		transform: translateY(-50%);
+		color: #777;
+	}
+
+	&__results {
+		margin-top: .8rem;
+	}
+
+	&__button {
+		width: 5.4rem;
+		height: 5.4rem;
+		border: 1px solid #212121;
+		border-radius: 50%;
+		background: #fff;
+		color: #212121;
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		cursor: pointer;
+		box-shadow: 0 12px 30px rgba(0, 0, 0, .16);
+		transition: background-color .2s, color .2s, transform .2s;
+
+		&:hover,
+		&_active {
+			background: #212121;
+			color: #fff;
+			transform: translateY(-1px);
+		}
+	}
+}
+
+@media (max-width: 767px) {
+	.floatingActions {
+		display: none;
+	}
+}

@@ -34,6 +34,16 @@
 		font: $product-name;
 		color: #929292;
 	}
+
+	&__loader {
+		display: flex;
+		justify-content: center;
+		align-items: center;
+		min-height: 8rem;
+		margin-top: 2rem;
+		font: $small-text;
+		color: $color-secondary;
+	}
 }
 
 @media (max-width: 1400px) {

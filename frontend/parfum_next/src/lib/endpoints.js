@@ -134,9 +134,9 @@ export async function getBrandBySlug(slug) {
 	}
 }
 
-export async function getCategories({ page = 1, pageSize = 20 } = {}) {
+export async function getCategories({ page = 1, pageSize = 20, includePagination = false } = {}) {
 	let url = `/categories/?page=${page}&page_size=${pageSize}`;
-	return await apiFetch(url);
+	return await apiFetch(url, { preserveEnvelope: includePagination });
 }
 
 export async function getCategoryById(id) {

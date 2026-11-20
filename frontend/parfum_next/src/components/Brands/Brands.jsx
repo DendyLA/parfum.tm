@@ -9,24 +9,49 @@ import styles from './Brands.module.scss';
 
 export default function Brands({ onClose }) {
     const [companies, setCompanies] = useState([]);
+    const [loading, setLoading] = useState(true);
+    const [error, setError] = useState("");
     const { locale } = useLocale();
     const messages = useMessages("brands", locale);
     const withLocale = (path) => `/${locale}${path}`;
 
     useEffect(() => {
+        let cancelled = false;
+
         async function fetchCompanies() {
-            let all = [];
-            let page = 1;
-            while (true) {
-                const data = await getCompanies({ page, pageSize: 50 });
-                if (!data || data.length === 0) break;
-                all = [...all, ...data];
-                if (data.length < 50) break;
-                page++;
+            try {
+                setLoading(true);
+                setError("");
+                let all = [];
+                let page = 1;
+                while (true) {
+                    const data = await getCompanies({ page, pageSize: 50 });
+                    const items = Array.isArray(data) ? data : [];
+                    if (items.length === 0) break;
+                    all = [...all, ...items];
+                    if (items.length < 50) break;
+                    page++;
+                }
+                if (!cancelled) {
+                    setCompanies(all.filter((company) => company?.slug));
+                }
+            } catch (err) {
+                console.error("Ошибка загрузки брендов:", err);
+                if (!cancelled) {
+                    setError("Не удалось загрузить бренды");
+                    setCompanies([]);
+                }
+            } finally {
+                if (!cancelled) {
+                    setLoading(false);
+                }
             }
-            setCompanies(all);
         }
         fetchCompanies();
+
+        return () => {
+            cancelled = true;
+        };
     }, []);
 
     const grouped = {};
@@ -36,7 +61,7 @@ export default function Brands({ onClose }) {
         if (firstLetter?.match(/[A-Z]/)) {
             if (!grouped[firstLetter]) grouped[firstLetter] = [];
             grouped[firstLetter].push(c);
-        } else if (firstLetter?.match(/[A-Z]/)) {
+        } else if (firstLetter?.match(/[А-ЯЁ]/)) {
             if (!grouped[firstLetter]) grouped[firstLetter] = [];
             grouped[firstLetter].push(c);
         } else {
@@ -67,6 +92,9 @@ export default function Brands({ onClose }) {
                     </div>
                 </div>
                 <div className={styles.brands__content}>
+                    {loading && <p>Загрузка...</p>}
+                    {!loading && error && <p>{error}</p>}
+                    {!loading && !error && letters.length === 0 && <p>Бренды не найдены</p>}
                     {letters.map((letter) => (
                         <div key={letter} className={styles.brands__item}>
                             <div className={styles.brands__letter}>{letter}</div>

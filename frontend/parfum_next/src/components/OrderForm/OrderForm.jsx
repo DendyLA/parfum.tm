@@ -125,49 +125,76 @@ export default function OrderForm({ onSuccess }) {
       <form className={styles.form} onSubmit={handleSubmit}>
         <div className={styles.form__box}>
           <div className={styles.form__wrapper}>
-            <input
-              type="text"
-              name="firstName"
-              className={styles.form__input}
-              placeholder={t("placeholders.name", "Имя")}
-              value={form.firstName}
-              onChange={handleChange}
-            />
+            <div className={styles.form__field}>
+              <label htmlFor="order-name" className={styles.form__label}>{t("labels.name", "Имя")}</label>
+              <input
+                id="order-name"
+                type="text"
+                name="firstName"
+                autoComplete="name"
+                className={styles.form__input}
+                placeholder={t("placeholders.name", "Имя")}
+                value={form.firstName}
+                onChange={handleChange}
+                aria-invalid={Boolean(errors.firstName)}
+                aria-describedby={errors.firstName ? "order-name-error" : undefined}
+              />
+            </div>
 
-            <input
-              type="text"
-              name="address"
-              className={styles.form__input}
-              placeholder={t("placeholders.address", "Адрес")}
-              value={form.address}
-              onChange={handleChange}
-            />
+            <div className={styles.form__field}>
+              <label htmlFor="order-address" className={styles.form__label}>{t("labels.address", "Адрес")}</label>
+              <input
+                id="order-address"
+                type="text"
+                name="address"
+                autoComplete="street-address"
+                className={styles.form__input}
+                placeholder={t("placeholders.address", "Адрес")}
+                value={form.address}
+                onChange={handleChange}
+                aria-invalid={Boolean(errors.address)}
+                aria-describedby={errors.address ? "order-address-error" : undefined}
+              />
+            </div>
           </div>
 
           <div className={styles.form__wrapper}>
-            <input
-              type="tel"
-              name="phone"
-              className={styles.form__input}
-              placeholder={t("placeholders.phone", "Телефон")}
-              value={form.phone}
-              onChange={handleChange}
-            />
+            <div className={styles.form__field}>
+              <label htmlFor="order-phone" className={styles.form__label}>{t("labels.phone", "Телефон")}</label>
+              <input
+                id="order-phone"
+                type="tel"
+                name="phone"
+                autoComplete="tel"
+                inputMode="tel"
+                className={styles.form__input}
+                placeholder={t("placeholders.phone", "Телефон")}
+                value={form.phone}
+                onChange={handleChange}
+                aria-invalid={Boolean(errors.phone)}
+                aria-describedby={`order-phone-hint${errors.phone ? " order-phone-error" : ""}`}
+              />
+              <span id="order-phone-hint" className={styles.form__hint}>{t("phoneHint", "Например, 8 63129586 или +99363129586")}</span>
+            </div>
 
-            <input
-              type="text"
-              name="comment"
-              className={styles.form__input}
-              placeholder={t("placeholders.comment", "Комментарий")}
-              value={form.comment}
-              onChange={handleChange}
-            />
+            <div className={styles.form__field}>
+              <label htmlFor="order-comment" className={styles.form__label}>{t("labels.comment", "Комментарий (необязательно)")}</label>
+              <input
+                id="order-comment"
+                type="text"
+                name="comment"
+                className={styles.form__input}
+                placeholder={t("placeholders.comment", "Комментарий")}
+                value={form.comment}
+                onChange={handleChange}
+              />
+            </div>
           </div>
         </div>
 
-        {errors.firstName && <p className={styles.form__error}>{errors.firstName}</p>}
-        {errors.address && <p className={styles.form__error}>{errors.address}</p>}
-        {errors.phone && <p className={styles.form__error}>{errors.phone}</p>}
+        {errors.firstName && <p id="order-name-error" className={styles.form__error}>{errors.firstName}</p>}
+        {errors.address && <p id="order-address-error" className={styles.form__error}>{errors.address}</p>}
+        {errors.phone && <p id="order-phone-error" className={styles.form__error}>{errors.phone}</p>}
         {errors.cart && <p className={styles.form__error}>{errors.cart}</p>}
 
         <button type="submit" className={styles.form__submit} disabled={loading}>

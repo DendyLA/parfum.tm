@@ -61,22 +61,30 @@ export default async function ProductPage({ params }) {
         messages = (await import(`@/messages/products/ru.json`)).default;
     }
 
+    let product = null;
     let recommended = [];
 
-    try {
-        recommended = await getProducts({
+    const [productResult, recommendedResult] = await Promise.allSettled([
+        getProductBySlug(slug),
+        getProducts({
             pageSize: 5,
             is_recommended: true,
-        });
-    } catch (e) {
-        recommended = [];
+        }),
+    ]);
+
+    if (productResult.status === "fulfilled") {
+        product = productResult.value;
+    }
+
+    if (recommendedResult.status === "fulfilled") {
+        recommended = recommendedResult.value;
     }
 
     return (
         <>
             <section className="section_padd">
                 <div className="container">
-                    <ProductDetail slug={slug} locale={locale} />
+                    <ProductDetail slug={slug} initialProduct={product} />
                 </div>
             </section>
 

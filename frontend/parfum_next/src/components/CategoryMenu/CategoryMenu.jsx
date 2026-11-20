@@ -33,19 +33,26 @@ export default function CategoryMenu({
   async function fetchAllCategories() {
     let page = 1;
     const pageSize = 50;
-    let all = [];
-    let hasMore = true;
+    const all = [];
 
-    while (hasMore) {
-      const data = await getCategories({ page, pageSize });
-      const items = Array.isArray(data) ? data : data.results;
-      all = [...all, ...items];
+    while (true) {
+      let data;
+      try {
+        data = await getCategories({ page, pageSize, includePagination: true });
+      } catch (error) {
+        if (all.length > 0) {
+          console.error("Не удалось загрузить следующую страницу категорий:", error);
+          return all;
+        }
+        throw error;
+      }
 
-      if (!items || items.length < pageSize) hasMore = false;
-      else page += 1;
+      const items = Array.isArray(data) ? data : data.results || [];
+      all.push(...items);
+
+      if (Array.isArray(data) || !data.next || items.length === 0) return all;
+      page += 1;
     }
-
-    return all;
   }
 
   const buildTree = (items, parentId = null) =>

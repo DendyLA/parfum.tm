@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { X, Trash2, Plus, Minus } from "lucide-react";
@@ -15,11 +15,52 @@ export default function Cart({ onClose }) {
   const messages = useMessages("cart", locale);
 
   const [cart, setCart] = useState([]);
+  const titleId = useId();
+  const dialogRef = useRef(null);
+  const closeRef = useRef(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
-  // Блокировка скролла при открытой корзине
   useEffect(() => {
+    const previousOverflow = document.body.style.overflow;
+    const previousFocus = document.activeElement;
     document.body.style.overflow = "hidden";
-    return () => { document.body.style.overflow = ""; };
+    closeRef.current?.focus();
+
+    const handleKeyDown = (event) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        onCloseRef.current?.();
+        return;
+      }
+      if (event.key !== "Tab" || !dialogRef.current) return;
+
+      const focusable = Array.from(dialogRef.current.querySelectorAll(
+        'a[href], button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])'
+      ));
+      if (!focusable.length) {
+        event.preventDefault();
+        dialogRef.current.focus();
+        return;
+      }
+
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && (document.activeElement === first || !dialogRef.current.contains(document.activeElement))) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && (document.activeElement === last || !dialogRef.current.contains(document.activeElement))) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("keydown", handleKeyDown);
+      document.body.style.overflow = previousOverflow;
+      previousFocus?.focus?.();
+    };
   }, []);
 
   // Загружаем корзину и подставляем имя и категорию по текущему языку
@@ -62,12 +103,12 @@ export default function Cart({ onClose }) {
 
   return (
     <div className={styles.cart} onClick={handleBackgroundClick}>
-      <div className={styles.cart__wrapper}>
+      <div className={styles.cart__wrapper} role="dialog" aria-modal="true" aria-labelledby={titleId} ref={dialogRef} tabIndex={-1}>
         <div className={styles.cart__top}>
-          <h4 className={styles.cart__title}>{messages.title}</h4>
-          <div className={styles.cart__close} onClick={onClose}>
+          <h4 className={styles.cart__title} id={titleId}>{messages.title}</h4>
+          <button type="button" className={styles.cart__close} onClick={onClose} ref={closeRef} aria-label={messages.close}>
             <X />
-          </div>
+          </button>
         </div>
 
         {cart.length === 0 ? (
@@ -102,7 +143,7 @@ export default function Cart({ onClose }) {
                     )}
 
                     <div className={styles.cart__category}>
-                      	{item.category.translations?.[locale]?.name || messages.noCategory || ''}
+                      {item.category?.translations?.[locale]?.name || messages.noCategory || ''}
                     </div>
                   </div>
 

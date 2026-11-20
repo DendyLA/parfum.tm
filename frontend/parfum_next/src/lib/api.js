@@ -4,15 +4,16 @@ const BASE_URL = (
 
 export async function apiFetch(endpoint, options = {}) {
     try {
+        const { preserveEnvelope = false, ...fetchOptions } = options;
         const res = await fetch(`${BASE_URL}${endpoint}`, {
             cache: "no-store",
-            ...options,
+            ...fetchOptions,
         });
         if (!res.ok) {
-            throw new Error(`Ошибка загрузки данных с ${endpoint}`);
+            throw new Error(`Ошибка загрузки данных с ${endpoint} (HTTP ${res.status})`);
         }
         const data = await res.json();
-        return data.results || data;
+        return preserveEnvelope ? data : data.results || data;
     } catch (error) {
         if (error.name === 'AbortError') throw error; // пробрасываем AbortError
         console.error(`Ошибка при запросе ${endpoint}:`, error);

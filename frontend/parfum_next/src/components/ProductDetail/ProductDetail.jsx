@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useState, useEffect } from "react";
-import Link from "next/link";
 import Image from "next/image";
 import styles from "./ProductDetail.module.scss";
 import Breadcrumbs from "../Breadcrumbs/Breadcrumbs";
@@ -15,22 +14,52 @@ import ProductGallery from "../ProductGallery/ProductGallery";
 import { useMessages } from "@/hooks/useMessages";
 import { useLocale } from "@/context/LocaleContext";
 
-export default function ProductDetail({ slug }) {
+export default function ProductDetail({ slug, initialProduct = null }) {
   const { locale } = useLocale();
   const t = useMessages("productDetail", locale);
-const [expanded, setExpanded] = useState(false);
-  const [product, setProduct] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [expanded, setExpanded] = useState(false);
+  const [product, setProduct] = useState(initialProduct);
+  const [loading, setLoading] = useState(!initialProduct);
   const [added, setAdded] = useState(false);
   const [selectedVariation, setSelectedVariation] = useState(null);
 
   useEffect(() => {
-    if (!slug) return;
+    let cancelled = false;
+
+    if (!slug) {
+      setProduct(null);
+      setLoading(false);
+      return;
+    }
+
+    if (initialProduct?.slug === slug) {
+      setProduct(initialProduct);
+      setLoading(false);
+      return;
+    }
+
     setLoading(true);
     getProductBySlug(slug)
-      .then(data => setProduct(data))
-      .finally(() => setLoading(false));
-  }, [slug]);
+      .then(data => {
+        if (!cancelled) setProduct(data);
+      })
+      .catch(error => {
+        console.error("Ошибка загрузки товара:", error);
+        if (!cancelled) setProduct(null);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [slug, initialProduct]);
+
+  useEffect(() => {
+    setExpanded(false);
+    setSelectedVariation(null);
+  }, [product?.id]);
 
   useEffect(() => {
     if (!product) return;
@@ -41,7 +70,21 @@ const [expanded, setExpanded] = useState(false);
   if (!product) return <p>{t.notFound}</p>;
 
   const variationsArray = Array.isArray(product.variations)
-    ? product.variations.filter(v => v.is_active)
+    ? product.variations
+        .filter(v => v.is_active)
+        .sort((a, b) => {
+          const aNumber = Number.parseInt(String(a.value).match(/\d+/)?.[0] ?? "", 10);
+          const bNumber = Number.parseInt(String(b.value).match(/\d+/)?.[0] ?? "", 10);
+
+          if (Number.isFinite(aNumber) && Number.isFinite(bNumber) && aNumber !== bNumber) {
+            return aNumber - bNumber;
+          }
+
+          return String(a.value).localeCompare(String(b.value), locale, {
+            numeric: true,
+            sensitivity: "base"
+          });
+        })
     : [];
 
   const hasVariations = variationsArray.length > 0;
@@ -137,8 +180,10 @@ const [expanded, setExpanded] = useState(false);
             />
           )}
 
-          <div
-            className={`${styles.product__btn} ${disableBuy ? styles.disabled : ''}`}
+          <button
+            type="button"
+            className={styles.product__btn}
+            disabled={disableBuy || outOfStock}
             onClick={handleAddToCart}
           >
             {outOfStock
@@ -146,7 +191,7 @@ const [expanded, setExpanded] = useState(false);
               : added
                 ? t.added
                 : t.addToCart}
-          </div>
+          </button>
 
           {disableBuy && !outOfStock && (
             <span className={styles.extra}>{t.chooseVariation}</span>

@@ -96,13 +96,24 @@ export function NavigationHistoryProvider({ children }) {
     setStack(normalizeStack(readStack(), currentHref));
   }, [pathname, setStack]);
 
-  const goBack = useCallback(() => {
+  const goBack = useCallback((fallbackHref) => {
     const stack = historyRef.current;
-    if (stack.length < 2) return;
-
+    const currentHref = getCurrentHref();
     const targetHref = stack[stack.length - 2];
-    setStack(stack.slice(0, -1));
-    router.push(targetHref);
+
+    if (targetHref && targetHref !== currentHref) {
+      setStack(stack.slice(0, -1));
+      router.back();
+      return true;
+    }
+
+    if (fallbackHref) {
+      setStack([fallbackHref]);
+      router.push(fallbackHref);
+      return true;
+    }
+
+    return false;
   }, [router, setStack]);
 
   const value = useMemo(

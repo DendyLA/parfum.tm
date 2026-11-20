@@ -61,19 +61,23 @@
   }
 
   &__itemTitle {
+    display: inline;
     color: #333;
   }
 
   &__itemMeta {
+    display: block;
     color: #777;
     font-size: 13px;
   }
 
   &__mark {
+    display: inline;
     background: transparent;
     color: #0070f3;
     font-weight: 600;
     padding: 0;
+    white-space: inherit;
   }
 
 	&__all {

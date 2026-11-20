@@ -6,10 +6,10 @@ import ProductCard from "@/components/ProductCard/ProductCard";
 import { useLocale } from "@/context/LocaleContext";
 import styles from './SearchResults.module.scss'
 
-export default function SearchResults({ results, loading }) {
+export default function SearchResults({ results, loading, messages = {} }) {
     const { locale } = useLocale();
 
-    if (loading) return <p>Загрузка...</p>;
+    if (loading) return <p>{messages.loading || "Загрузка..."}</p>;
 
     const hasProducts = results.products.length > 0;
     const hasCategories = results.categories.length > 0;
@@ -18,7 +18,7 @@ export default function SearchResults({ results, loading }) {
 
     return (
         <>
-            {hasNothing && <p>Ничего не найдено</p>}
+            {hasNothing && <p>{messages.noResults || "Ничего не найдено"}</p>}
 
             {hasProducts && (
                 <section className={styles.search__wrapper}>

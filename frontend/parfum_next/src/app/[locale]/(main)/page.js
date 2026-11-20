@@ -12,11 +12,12 @@ export default async function Home({ params }) {
     const messages = (await import(`@/messages/home/${locale}.json`)).default;
 
     // ✅ Все запросы параллельно — не ждут друг друга
-    const [banners, discountProducts, recommended, newProducts] = await Promise.all([
+    const [banners, discountProducts, recommended, newProducts, initialProducts] = await Promise.all([
         getPromotions(),
         getDiscountProducts(5),
         getProducts({ pageSize: 5, is_recommended: true, in_stock: true }),
         getProducts({ pageSize: 5, is_new: true, in_stock: true }),
+        getProducts({ pageSize: 10 }),
     ]);
 
     return (
@@ -50,7 +51,7 @@ export default async function Home({ params }) {
                 <div className="container">
                     <h4 className='title'>{messages.special}</h4>
                     <Suspense fallback={<SkeletonList count={10} />}>
-                        <InfiniteProductList endpoint="/products/" />
+                        <InfiniteProductList initialProducts={initialProducts} />
                     </Suspense>
                 </div>
             </section>

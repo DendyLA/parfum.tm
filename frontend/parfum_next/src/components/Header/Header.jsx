@@ -145,9 +145,9 @@ export default function Header() {
             </Link>
           </div>
 
-          <div className={`${styles.header__basket} link-icon`} onClick={handleCartToggle}>
+          <button type="button" className={`${styles.header__basket} link-icon`} onClick={handleCartToggle} aria-label={locale === 'tk' ? 'Sebet' : 'Корзина'}>
             <ShoppingBasket size={32} strokeWidth={1} absoluteStrokeWidth />
-          </div>
+          </button>
         </div>
 
         <CategoryMenu />

@@ -68,7 +68,9 @@ export default function SearchPopup({ query, results, loading, onLinkClick }) {
                         renderItem={(brand) => (
                             <li key={`brand-${brand.id}`}>
                                 <Link href={withLocale(`/brands/${brand.slug}`)} onClick={onLinkClick}>
-                                    <Highlight text={brand.name || messages.noTitle} query={query} />
+                                    <span className={styles.searchPopup__itemTitle}>
+                                        <Highlight text={brand.name || messages.noTitle} query={query} />
+                                    </span>
                                 </Link>
                             </li>
                         )}
@@ -105,7 +107,9 @@ export default function SearchPopup({ query, results, loading, onLinkClick }) {
                             return (
                                 <li key={`category-${category.id}`}>
                                     <Link href={withLocale(`/categories/${category.slug}`)} onClick={onLinkClick}>
-                                        <Highlight text={title} query={query} />
+                                        <span className={styles.searchPopup__itemTitle}>
+                                            <Highlight text={title} query={query} />
+                                        </span>
                                     </Link>
                                 </li>
                             );

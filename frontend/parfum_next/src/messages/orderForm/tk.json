@@ -1,5 +1,12 @@
 {
   "orderForm": {
+    "labels": {
+      "name": "Adyňyz",
+      "address": "Eltip beriljek salgy",
+      "phone": "Telefon belgisi",
+      "comment": "Bellik (hökman däl)"
+    },
+    "phoneHint": "Mysal üçin, 8 63129586 ýa-da +99363129586",
     "placeholders": {
       "name": "Adyňyz",
       "address": "Salgyňyz",

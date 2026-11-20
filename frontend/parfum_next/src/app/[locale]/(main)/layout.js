@@ -2,6 +2,7 @@ import "@/styles/global.scss";
 import Header from "@/components/Header/Header";
 import Footer from "@/components/Footer/Footer";
 import MobileNav from "@/components/mobileNav/MobileNav";
+import FloatingActions from "@/components/FloatingActions/FloatingActions";
 import RouteLoader from "../../loading";
 import { LocaleProvider } from "@/context/LocaleContext";
 import { NavigationHistoryProvider } from "@/context/NavigationHistoryContext";
@@ -13,7 +14,7 @@ import ruMeta from "@/messages/meta/ru.json";
 import tkMeta from "@/messages/meta/tk.json";
 
 export async function generateMetadata({ params }) {
-	const { locale } = params;
+	const { locale } = await params;
 
 	const meta = locale === "tk" ? tkMeta.layout : ruMeta.layout;
 
@@ -52,8 +53,8 @@ export async function generateMetadata({ params }) {
 	};
 }
 
-export default function LocaleLayout({ children, params }) {
-	const { locale } = params;
+export default async function LocaleLayout({ children, params }) {
+	const { locale } = await params;
 
 	return (
 		<html lang={locale}>
@@ -79,6 +80,7 @@ export default function LocaleLayout({ children, params }) {
 						<main>{children}</main>
 
 						<Footer />
+						<FloatingActions />
 						<MobileNav />
 						<ScrollToTop />
 					</NavigationHistoryProvider>

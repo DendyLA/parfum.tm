@@ -9,7 +9,7 @@ import { addToCart } from "@/lib/addToCart";
 import { useLocale } from "@/context/LocaleContext";
 import { useMessages } from "@/hooks/useMessages";
 
-export default function ProductCard({ product = {} }) {
+export default function ProductCard({ product = {}, onOpenProduct }) {
 	const [isLoading, setIsLoading] = useState(true);
 	const [added, setAdded] = useState(false);
 	const router = useRouter();
@@ -34,6 +34,7 @@ export default function ProductCard({ product = {} }) {
 		if (outOfStock) return;
 
 		if (product.variations && product.variations.length > 0) {
+			onOpenProduct?.(product.id);
 			router.push(withLocale(`/products/${product.slug}`));
 		} else {
 			console.log("Добавляем в корзину:", product);
@@ -44,13 +45,20 @@ export default function ProductCard({ product = {} }) {
 	};
 
 	const roundUp = (price) => Math.ceil(Number(price));
+	const handleOpenProduct = () => {
+		onOpenProduct?.(product.id);
+	};
 
 	return (
-		<li className={styles.product__item}>
+		<li
+			className={styles.product__item}
+			data-product-card-id={onOpenProduct ? product.id ?? undefined : undefined}
+		>
 
 			<Link
 				href={withLocale(`/products/${product.slug}`)}
 				className={styles.product__image}
+				onClick={handleOpenProduct}
 			>
 				{product.image ? (
 					<Image
@@ -71,6 +79,7 @@ export default function ProductCard({ product = {} }) {
 			<Link
 				href={withLocale(`/products/${product.slug}`)}
 				className={`${styles.product__title} link`}
+				onClick={handleOpenProduct}
 			>
 				{title}
 			</Link>
