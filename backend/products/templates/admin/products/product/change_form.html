@@ -1,0 +1,114 @@
+{% extends "admin/change_form.html" %}
+
+{% block extrahead %}
+  {{ block.super }}
+  <style>
+    #variations-group .inline-related {
+      border: 1px solid var(--hairline-color);
+      border-radius: 8px;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+      margin: 0 0 14px;
+      overflow: hidden;
+    }
+
+    #variations-group .inline-related h3 {
+      align-items: center;
+      background: var(--darkened-bg);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      justify-content: space-between;
+      margin: 0;
+      padding: 10px 14px;
+    }
+
+    #variations-group .inline-related h3 .inline_label {
+      font-size: 16px;
+      font-weight: 700;
+    }
+
+    #variations-group .inline-related h3 .delete {
+      margin-left: auto;
+    }
+
+    #variations-group .inline-related h3 .delete label {
+      background: #dc3545;
+      border-radius: 6px;
+      color: #fff;
+      display: inline-flex;
+      font-weight: 600;
+      gap: 6px;
+      padding: 7px 11px;
+    }
+
+    #variations-group .inline-related .form-row {
+      align-items: center;
+      border-bottom: 0;
+      display: grid;
+      grid-template-columns: minmax(150px, 210px) minmax(220px, 1fr);
+      gap: 10px 16px;
+      padding: 8px 14px;
+    }
+
+    #variations-group .inline-related .form-row > div {
+      align-items: center;
+      display: contents;
+    }
+
+    #variations-group .inline-related .form-row label {
+      font-weight: 600;
+      padding: 0;
+      width: auto;
+    }
+
+    #variations-group .inline-related input[type="text"],
+    #variations-group .inline-related select {
+      max-width: 360px;
+      width: 100%;
+    }
+
+    #variations-group .inline-related .field-is_active {
+      display: flex;
+      gap: 8px;
+      grid-column: 1 / -1;
+      padding-left: 14px;
+    }
+
+    #variations-group .inline-related .field-is_active > div {
+      display: flex;
+      gap: 8px;
+    }
+
+    #variations-group .inline-related .module h2 {
+      font-size: 20px;
+      margin: 10px 14px;
+      padding: 0;
+    }
+
+    #variations-group .inline-related .tabular.inline-related {
+      border: 0;
+      box-shadow: none;
+      margin: 8px 14px 14px;
+      overflow-x: auto;
+    }
+
+    #variations-group .inline-related .tabular.inline-related h3 {
+      display: none;
+    }
+
+    #variations-group .inline-related table {
+      min-width: 640px;
+    }
+
+    @media (max-width: 767px) {
+      #variations-group .inline-related .form-row {
+        display: block;
+      }
+
+      #variations-group .inline-related .form-row label {
+        display: block;
+        margin-bottom: 6px;
+      }
+    }
+  </style>
+{% endblock %}

@@ -6,39 +6,30 @@ from .forms import ProductAdminForm
 from django.utils.html import format_html
 from django.contrib import messages
 from django.db.models import Q
+from django.urls import reverse
+from django.utils.http import urlencode
 
-from .models import Category, Product, Promotion, Brand, ProductGallery, Order, OrderItem, ProductVariation, ProductVariationImage, VariationType, SearchAlias, SearchQueryLog, WebPushSubscription, MobilePushToken, PushCampaign
+from .models import Category, Product, Promotion, Brand, ProductGallery, Order, OrderItem, ProductVariation, ProductVariationImage, VariationType, SearchAlias, SearchQueryLog, WebPushSubscription, MobilePushToken, PushCampaign, get_translated_value
 from .services.expo_push import send_promotion_push, send_campaign
 
 
-class ProductVariationImageInline(nested_admin.NestedTabularInline):
-    model = ProductVariationImage
-    extra = 2
-    fields = ("image", "alt_text")
+def format_variation_label(variation):
+    if not variation:
+        return "—"
+    variation_type = variation.variation_type.name if variation.variation_type_id else "Вариация"
+    return f"{variation_type}: {variation.value}"
 
-class ProductVariationInline(nested_admin.NestedStackedInline):
-    model = ProductVariation
-    extra = 1
-    inlines = [ProductVariationImageInline]
-    fields = ("variation_type", "value", "color_hex", "is_active")
+
+class ProductVariationImageInline(admin.TabularInline):
+    model = ProductVariationImage
+    extra = 0
+    fields = ("image", "alt_text")
 
 
 class ProductGalleryInline(nested_admin.NestedTabularInline):
     model = ProductGallery
     extra = 3
     fields = ("image", "alt_text")
-
-def variations_list(self, obj):
-	variations = obj.variations.all()
-	if not variations:
-		return "—"
-	html = []
-	for v in variations:
-		color = f' <span style="display:inline-block;width:15px;height:15px;background:{v.color_hex};border:1px solid #000;margin-left:5px;"></span>' if v.color_hex else ""
-		html.append(f"{v.variation_type.name}: {v.value}{color}")
-	return mark_safe("<br>".join(html))
-	
-variations_list.short_description = "Вариации"
 
 
 @admin.register(VariationType)
@@ -58,10 +49,11 @@ class CategoryAdmin(TranslatableAdmin):
     list_per_page = 50
 
     def get_full_path(self, obj):
-        path = [obj.name]
+        path = [get_translated_value(obj, "name", f"Category #{obj.pk}")]
         parent = obj.parent
         while parent:
-            path.insert(0, parent.name)
+            parent_name = get_translated_value(parent, "name", f"Category #{parent.pk}")
+            path.insert(0, parent_name)
             parent = parent.parent
         return " > ".join(path)
     get_full_path.short_description = "Полный путь"
@@ -72,7 +64,6 @@ class CategoryAdmin(TranslatableAdmin):
 class ProductAdmin(nested_admin.NestedModelAdmin, TranslatableAdmin):
     inlines = [
         ProductGalleryInline,      # основная галерея
-        ProductVariationInline,    # вариации + их галереи
     ]
 
     list_display = (
@@ -85,12 +76,12 @@ class ProductAdmin(nested_admin.NestedModelAdmin, TranslatableAdmin):
         "isOnSale",
         "count",
         "image_preview",
-        "variations_list",
+        "variations_link",
     )
 
     search_fields = ("translations__name", "barcode")
     list_filter = ("category", "brand", "isNew", "isOnSale")
-    readonly_fields = ("barcode", "created_at", "updated_at", "slug", "image_preview")
+    readonly_fields = ("barcode", "created_at", "updated_at", "slug", "image_preview", "variations_link")
     list_editable = ("price", "discount_price", "isNew", "isOnSale")
     list_per_page = 10
 
@@ -107,6 +98,9 @@ class ProductAdmin(nested_admin.NestedModelAdmin, TranslatableAdmin):
         ("Изображение товара", {
             "fields": ("image", "image_preview")
         }),
+        ("Вариации", {
+            "fields": ("variations_link",)
+        }),
         ("Системные данные", {
             "classes": ("collapse",),
             "fields": ("barcode", "slug", "created_at", "updated_at")
@@ -122,42 +116,98 @@ class ProductAdmin(nested_admin.NestedModelAdmin, TranslatableAdmin):
         return "—"
 
     image_preview.short_description = "Превью"
-    # Новое поле для отображения вариаций
-    def variations_list(self, obj):
-        variations = obj.variations.all()
-        if not variations:
-            return "—"
-        html = []
-        for v in variations:
-            color = f' <span style="display:inline-block;width:15px;height:15px;background:{v.color_hex};border:1px solid #000;margin-left:5px;"></span>' if v.color_hex else ""
-            html.append(f"{v.variation_type.name}: {v.value}{color}")
-        return mark_safe("<br>".join(html))
-    variations_list.short_description = "Вариации"
 
+    @admin.display(description="Вариации")
+    def variations_link(self, obj):
+        if not obj.pk:
+            return "Сначала сохраните товар"
+        count = obj.variations.count()
+        url = reverse("admin:products_productvariation_changelist")
+        return format_html('<a href="{}?{}">Управлять вариациями ({})</a>', url, urlencode({"product__id__exact": obj.pk}), count)
 
     def get_search_results(self, request, queryset, search_term):
-        queryset, may_have_duplicates = super().get_search_results(
-            request,
-            queryset,
-            search_term,
-        )
-
+        queryset, may_have_duplicates = super().get_search_results(request, queryset, search_term)
         search_term = (search_term or "").strip()
         if not search_term:
             return queryset, may_have_duplicates
-
         extra_query = (
             Q(translations__name__icontains=search_term)
             | Q(barcode__icontains=search_term)
             | Q(slug__icontains=search_term)
             | Q(brand__name__icontains=search_term)
         )
-
         if search_term.isdigit():
             extra_query |= Q(id=int(search_term))
-
         queryset = queryset | Product.objects.filter(extra_query)
         return queryset.distinct(), True
+
+
+@admin.register(ProductVariation)
+class ProductVariationAdmin(admin.ModelAdmin):
+    inlines = [ProductVariationImageInline]
+    list_display = ("value", "variation_type", "color_preview", "is_active", "images_count", "product_link")
+    list_filter = ("variation_type", "is_active")
+    search_fields = ("value", "product__translations__name", "product__barcode")
+    autocomplete_fields = ("product",)
+    fields = ("product", "variation_type", "value", "color_hex", "is_active")
+    list_per_page = 30
+    show_full_result_count = False
+    change_list_template = "admin/products/productvariation/change_list.html"
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).select_related("product", "variation_type")
+
+    def get_readonly_fields(self, request, obj=None):
+        return ("product", "product_link") if obj else ()
+
+    def get_fields(self, request, obj=None):
+        fields = super().get_fields(request, obj)
+        return (*fields, "product_link") if obj else fields
+
+    def get_changeform_initial_data(self, request):
+        initial = super().get_changeform_initial_data(request)
+        product_id = request.GET.get("product")
+        if product_id and product_id.isdecimal() and Product.objects.filter(pk=product_id).exists():
+            initial["product"] = product_id
+        return initial
+
+    def changelist_view(self, request, extra_context=None):
+        extra_context = extra_context or {}
+        product_id = request.GET.get("product__id__exact")
+        if product_id and product_id.isdecimal():
+            extra_context["product_scope"] = Product.objects.filter(pk=product_id).first()
+        return super().changelist_view(request, extra_context=extra_context)
+
+    @admin.display(description="Цвет")
+    def color_preview(self, obj):
+        if not obj.color_hex:
+            return "—"
+        return format_html('<span style="display:inline-block;width:18px;height:18px;border:1px solid #888;background:{}" title="{}"></span>', obj.color_hex, obj.color_hex)
+
+    @admin.display(description="Фото")
+    def images_count(self, obj):
+        return obj.gallery.count()
+
+    @admin.display(description="Товар")
+    def product_link(self, obj):
+        url = reverse("admin:products_product_change", args=[obj.product_id])
+        return format_html('<a href="{}">{}</a>', url, get_translated_value(obj.product, "name", f"Товар #{obj.product_id}"))
+
+    def response_add(self, request, obj, post_url_continue=None):
+        response = super().response_add(request, obj, post_url_continue)
+        if "_addanother" in request.POST:
+            response["Location"] = f'{reverse("admin:products_productvariation_add")}?{urlencode({"product": obj.product_id})}'
+        elif "_continue" not in request.POST:
+            url = reverse("admin:products_productvariation_changelist")
+            response["Location"] = f'{url}?{urlencode({"product__id__exact": obj.product_id})}'
+        return response
+
+    def response_change(self, request, obj):
+        response = super().response_change(request, obj)
+        if "_continue" not in request.POST and "_addanother" not in request.POST:
+            url = reverse("admin:products_productvariation_changelist")
+            response["Location"] = f'{url}?{urlencode({"product__id__exact": obj.product_id})}'
+        return response
 
 
 # ------------------ Promotion ------------------
@@ -399,9 +449,7 @@ class OrderItemInline(admin.TabularInline):
         return "—"
     
     def variation_display(self, obj):
-        if obj.variation:
-            return f"{obj.variation.variation_type.name}: {obj.variation.value}"
-        return "—"
+        return format_variation_label(obj.variation)
     
     variation_display.short_description = "Вариация"
 
@@ -467,9 +515,7 @@ class OrderItemAdmin(admin.ModelAdmin):
     product_image_preview.short_description = "Фото товара"
 
     def variation_display(self, obj):
-        if obj.variation:
-            return f"{obj.variation.variation_type.name}: {obj.variation.value}"
-        return "—"
+        return format_variation_label(obj.variation)
     variation_display.short_description = "Вариация"
 
     def variation_color_display(self, obj):

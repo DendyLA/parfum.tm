@@ -1,7 +1,6 @@
 from django import forms
 from parler.forms import TranslatableModelForm
-from parler.utils.context import switch_language
-from .models import Product, Category
+from .models import Product, Category, get_translated_value
 
 
 class ProductAdminForm(TranslatableModelForm):
@@ -21,8 +20,8 @@ class ProductAdminForm(TranslatableModelForm):
         def build_choices(categories, prefix=""):
             choices = []
             for cat in categories:
-                with switch_language(cat, 'ru'):
-                    choices.append((cat.pk, f"{prefix}{cat.name}"))
+                name = get_translated_value(cat, "name", f"Category #{cat.pk}")
+                choices.append((cat.pk, f"{prefix}{name}"))
                 if cat.children.exists():
                     choices += build_choices(cat.children.all(), prefix + "— ")
             return choices

@@ -126,6 +126,8 @@ TEMPLATES = [
 
 WSGI_APPLICATION = 'parfum_django.wsgi.application'
 
+DATA_UPLOAD_MAX_NUMBER_FIELDS = 50000
+
 
 # Database
 # https://docs.djangoproject.com/en/5.2/ref/settings/#databases
@@ -225,7 +227,7 @@ SIMPLE_JWT = {
 # Internationalization
 # https://docs.djangoproject.com/en/5.2/topics/i18n/
 
-TIME_ZONE = 'UTC'
+TIME_ZONE = 'Asia/Ashgabat'
 
 USE_I18N = True
 

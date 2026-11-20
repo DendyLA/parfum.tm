@@ -1,0 +1,18 @@
+{% extends "admin/change_list.html" %}
+
+{% block object-tools-items %}
+  {% if product_scope %}
+    <div class="d-flex flex-wrap align-items-center" style="gap: 8px;">
+      <a href="{% url 'admin:products_product_change' product_scope.pk %}" class="btn btn-outline-secondary">
+        <i class="fas fa-arrow-left" aria-hidden="true"></i> Вернуться к товару
+      </a>
+    {% if has_add_permission %}
+      <a href="{% url 'admin:products_productvariation_add' %}?product={{ product_scope.pk }}" class="btn btn-success">
+        <i class="fas fa-plus-circle" aria-hidden="true"></i> Добавить вариацию
+      </a>
+    {% endif %}
+    </div>
+  {% else %}
+    {{ block.super }}
+  {% endif %}
+{% endblock %}

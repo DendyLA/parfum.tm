@@ -6,6 +6,26 @@ from django.core.exceptions import ValidationError
 
 from ckeditor.fields import RichTextField
 
+
+def get_translated_value(obj, field_name, fallback=""):
+	try:
+		value = obj.safe_translation_getter(field_name, any_language=True)
+		if value:
+			return value
+	except (AttributeError, ValueError):
+		pass
+
+	try:
+		for translation in obj.translations.all():
+			value = getattr(translation, field_name, None)
+			if value:
+				return value
+	except Exception:
+		pass
+
+	return fallback
+
+
 class Category(TranslatableModel):
 	translations = TranslatedFields(
 		name=models.CharField(max_length=255, verbose_name="Имя категории", help_text="Например: Косметика, Для губ, Помада")
@@ -34,7 +54,7 @@ class Category(TranslatableModel):
 
 		# Генерация уникального slug
 		if not self.slug:
-			base_slug =  slugify(self.safe_translation_getter("name", any_language=True) or "")
+			base_slug =  slugify(get_translated_value(self, "name", ""))
 			slug = base_slug
 			counter = 1
 			while Category.objects.filter(slug=slug).exclude(pk=self.pk).exists():
@@ -46,7 +66,7 @@ class Category(TranslatableModel):
         
 
 	def __str__(self):
-		return self.safe_translation_getter("name", any_language=True) or 'No name'
+		return get_translated_value(self, "name", "No name")
 
 
 
@@ -79,8 +99,13 @@ class Brand(models.Model):
 
     def save(self, *args, **kwargs):
         if not self.slug:
-            # создаём slug из name
-            self.slug = slugify(self.name or "")
+            base_slug = slugify(self.name or "") or "brand"
+            slug = base_slug
+            counter = 1
+            while Brand.objects.filter(slug=slug).exclude(pk=self.pk).exists():
+                slug = f"{base_slug}-{counter}"
+                counter += 1
+            self.slug = slug
         super().save(*args, **kwargs)
 
     def __str__(self):
@@ -129,7 +154,7 @@ class Product(TranslatableModel):
 
 		# Генерация уникального slug
 		if not self.slug:
-			base_slug = slugify(self.safe_translation_getter("name", any_language=True) or "")
+			base_slug = slugify(get_translated_value(self, "name", ""))
 			slug = base_slug
 			counter = 1
 			while Product.objects.filter(slug=slug).exclude(pk=self.pk).exists():
@@ -141,7 +166,7 @@ class Product(TranslatableModel):
 	
 
 	def __str__(self):
-		return self.safe_translation_getter("name", any_language=True) or 'No name'
+		return get_translated_value(self, "name", "No name")
 
 
 # Модель для галереи
@@ -218,11 +243,11 @@ class Promotion(TranslatableModel):
         verbose_name_plural = "Акции"
 
     def __str__(self):
-        return self.safe_translation_getter("title", any_language=True) or 'No name'
+        return get_translated_value(self, "title", "No name")
 
     def save(self, *args, **kwargs):
         if not self.slug:
-            base_slug = slugify(self.safe_translation_getter("title", any_language=True) or "promotion")
+            base_slug = slugify(get_translated_value(self, "title", "promotion"))
             base_slug = base_slug or "promotion"
             slug = base_slug
             counter = 1
@@ -312,7 +337,14 @@ class ProductVariation(models.Model):
         verbose_name_plural = "Вариации товара"
 
     def __str__(self):
-        return f"{self.product} — {self.value}"
+        product_name = "No product"
+        if self.product_id:
+            try:
+                product_name = get_translated_value(self.product, "name", f"Product #{self.product_id}")
+            except Product.DoesNotExist:
+                product_name = f"Product #{self.product_id}"
+        variation_type = self.variation_type.name if self.variation_type_id else "Variation"
+        return f"{product_name} — {variation_type}: {self.value}"
 
 
 class ProductVariationImage(models.Model):
@@ -337,7 +369,10 @@ class ProductVariationImage(models.Model):
         verbose_name_plural = "Галерея вариации"
 
     def __str__(self):
-        return f"{self.variation}"
+        if not self.variation_id:
+            return f"Variation image #{self.id}"
+        variation_type = self.variation.variation_type.name if self.variation.variation_type_id else "Variation"
+        return f"{variation_type}: {self.variation.value}"
 
 
 

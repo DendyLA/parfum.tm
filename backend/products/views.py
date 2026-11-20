@@ -240,10 +240,22 @@ class AdminPromotionPushView(APIView):
 
 
 class BrandViewSet(ReadOnlyModelViewSet):
-	queryset = Brand.objects.all()
+	queryset = Brand.objects.all().order_by("name", "id")
 	serializer_class = BrandSerializer
 	permission_classes = [AllowAny]
 	lookup_field = 'slug'
+
+	def get_object(self):
+		slug = self.kwargs.get(self.lookup_field)
+		queryset = self.filter_queryset(self.get_queryset())
+
+		if slug:
+			obj = queryset.filter(slug=slug).first()
+			if obj:
+				self.check_object_permissions(self.request, obj)
+				return obj
+
+		return super().get_object()
 
 
 from django.utils.text import slugify
