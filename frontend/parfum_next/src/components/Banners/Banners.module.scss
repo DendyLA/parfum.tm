@@ -6,13 +6,13 @@
 
 	.slider {
 		width: 100%;
-		aspect-ratio: 16 / 5;
-		min-height: 260px;
-		max-height: 460px;
+		aspect-ratio: 16 / 6;
+		min-height: 300px;
+		max-height: 520px;
 		position: relative;
 		overflow: hidden;
 		border-radius: 8px;
-		background: #f4f4f4;
+		background: #fff;
 
 		.slide {
 			width: 100%;
@@ -80,6 +80,10 @@
 	overflow: hidden;
 }
 
+.bannerImage {
+	object-fit: contain;
+}
+
 @media (max-width: 970px) {
 	.banner {
 		.slider {
@@ -119,6 +123,7 @@
 			}
 		}
 	}
+	.bannerImage { object-fit: cover; }
 }
 
 @media (max-width: 460px) {

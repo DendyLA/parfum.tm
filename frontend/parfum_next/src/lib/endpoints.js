@@ -249,6 +249,20 @@ export async function createOrder({
   });
 }
 
+export async function checkCartAvailability(items) {
+  return apiFetch("/cart/availability/", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "Accept": "application/json" },
+    body: JSON.stringify({
+      items: items.map(item => ({
+        product_id: item.product_id,
+        variation_id: item.variation_id || null,
+        quantity: item.quantity,
+      })),
+    }),
+  });
+}
+
 
 
 

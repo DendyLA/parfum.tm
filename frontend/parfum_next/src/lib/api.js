@@ -10,7 +10,9 @@ export async function apiFetch(endpoint, options = {}) {
             ...fetchOptions,
         });
         if (!res.ok) {
-            throw new Error(`Ошибка загрузки данных с ${endpoint} (HTTP ${res.status})`);
+            const error = new Error(`Ошибка загрузки данных с ${endpoint} (HTTP ${res.status})`);
+            error.data = await res.json().catch(() => null);
+            throw error;
         }
         const data = await res.json();
         return preserveEnvelope ? data : data.results || data;

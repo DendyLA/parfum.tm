@@ -22,7 +22,11 @@
       "address": "Salgyny ýazyň",
       "phoneRequired": "Telefon belgisini ýazyň",
       "phoneInvalid": "Dogry telefon belgisini ýazyň",
-      "emptyCart": "Sebet boş"
+      "emptyCart": "Sebet boş",
+      "checkFailed": "Harytlaryň elýeterliligini barlap bolmady. Gaýtadan synanyşyň.",
+      "unavailable": "Haryt elýeterli däl ýa-da sany ýeterlik däl",
+      "product": "Haryt",
+      "priceChanged": "Bahalar üýtgedi. Täze jemi barlap, sargydy gaýtalaň."
     },
     "success": {
       "title": "Sargyt üstünlikli ýerine ýetirildi",

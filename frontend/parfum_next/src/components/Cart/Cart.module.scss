@@ -97,6 +97,10 @@
 		font: $product-desc;
 		color: $color-secondary;
 	}
+	&__unavailable{
+		font: $small-text;
+		color: #b42318;
+	}
 
 	&__count{
 		flex: 1;
@@ -164,6 +168,16 @@
 		justify-content: space-between;
 		font: $price;
 	}
+	&__notice, &__retry{
+		font: $small-text;
+		color: #b42318;
+	}
+	&__retry{
+		border: 0;
+		padding: 0;
+		text-align: left;
+		text-decoration: underline;
+	}
 
 	&__submit{
 		display: flex;
@@ -178,6 +192,11 @@
 		&:hover{
 			background-color: #fff;
 			color: $color-primary;
+		}
+		&:disabled{
+			opacity: .45;
+			cursor: not-allowed;
+			&:hover{ background-color: $color-primary; color: #fff; }
 		}
 	}
 }

@@ -198,4 +198,4 @@ class OrderCreateSerializer(serializers.Serializer):
         max_digits=10,
         decimal_places=2
     )
-    items = OrderItemCreateSerializer(many=True)
+    items = OrderItemCreateSerializer(many=True, allow_empty=False)

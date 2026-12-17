@@ -11,6 +11,7 @@ export function getCart() {
 export function saveCart(cart) {
 	if (typeof window === "undefined") return;
 	localStorage.setItem("cart", JSON.stringify(cart));
+	window.dispatchEvent(new Event("cart-updated"));
 }
 
 // 🔑 ключ товара = product_id + variation_id

@@ -13,16 +13,18 @@ from decimal import Decimal, InvalidOperation
 from django.utils.translation import gettext_lazy as _
 from .filters import ProductFilter
 from django.db.models import Case, When, F, Value, IntegerField, Q, DecimalField
+from django.db import transaction
 from django.contrib.postgres.search import TrigramSimilarity
 from rest_framework.decorators import api_view
 from collections import defaultdict
 from django.shortcuts import get_object_or_404
 from rest_framework.generics import GenericAPIView
+from rest_framework.exceptions import ValidationError
 from django.utils import timezone
 from django.utils.html import strip_tags
 
 from .models import Category, Product, Promotion, Brand, Order, OrderItem, ProductVariation, SearchAlias, SearchQueryLog, MobilePushToken, PushCampaign
-from .serializers import CategorySerializer, ProductSerializer, PromotionSerializer, PromotionDetailSerializer, BrandSerializer, CategoryTreeSerializer, OrderCreateSerializer, MobilePushTokenSerializer
+from .serializers import CategorySerializer, ProductSerializer, PromotionSerializer, PromotionDetailSerializer, BrandSerializer, CategoryTreeSerializer, OrderCreateSerializer, OrderItemCreateSerializer, MobilePushTokenSerializer
 from .permissions import IsWarehouseUser
 from .services.admin_notifications import notify_admins_new_order
 from .services.expo_push import send_promotion_push
@@ -1088,6 +1090,62 @@ class GlobalSearchFullView(APIView):
 			"brands": BrandSerializer(results["brands"], many=True, context={"request": request}).data,
 		})
 
+def inspect_cart_items(items, lock_products=False):
+    product_ids = {item["product_id"] for item in items}
+    variation_ids = {item["variation_id"] for item in items if item.get("variation_id")}
+    products_query = Product.objects.filter(id__in=product_ids)
+    if lock_products:
+        products_query = products_query.select_for_update()
+    products = {product.id: product for product in products_query}
+    variations = {
+        variation.id: variation
+        for variation in ProductVariation.objects.filter(id__in=variation_ids)
+    }
+    requested_quantity = defaultdict(int)
+    for item in items:
+        requested_quantity[item["product_id"]] += item["quantity"]
+
+    statuses = []
+    for item in items:
+        product_id = item["product_id"]
+        variation_id = item.get("variation_id")
+        product = products.get(product_id)
+        variation = variations.get(variation_id) if variation_id else None
+        reason = None
+
+        if product is None:
+            reason = "product_unavailable"
+        elif product.count < 1:
+            reason = "out_of_stock"
+        elif requested_quantity[product_id] > product.count:
+            reason = "insufficient_stock"
+        elif variation_id and (
+            variation is None or variation.product_id != product_id or not variation.is_active
+        ):
+            reason = "variation_unavailable"
+
+        statuses.append({
+            "product_id": product_id,
+            "variation_id": variation_id,
+            "available": reason is None,
+            "available_quantity": product.count if product else 0,
+            "price": str(product.discount_price or product.price) if product else None,
+            "reason": reason,
+        })
+
+    return statuses, products, variations
+
+
+class CartAvailabilityView(APIView):
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        serializer = OrderItemCreateSerializer(data=request.data.get("items"), many=True)
+        serializer.is_valid(raise_exception=True)
+        statuses, _, _ = inspect_cart_items(serializer.validated_data)
+        return Response({"items": statuses, "available": all(item["available"] for item in statuses)})
+
+
 class CreateOrderView(GenericAPIView):
     permission_classes = [AllowAny]
     serializer_class = OrderCreateSerializer
@@ -1097,41 +1155,40 @@ class CreateOrderView(GenericAPIView):
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
 
-        order = Order.objects.create(
-            first_name=data["first_name"],
-            phone=data["phone"],
-            address=data["address"],
-            comment=data.get("comment", ""),
-            total_price=data["total_price"],
-        )
+        with transaction.atomic():
+            statuses, products, variations = inspect_cart_items(data["items"], lock_products=True)
+            if not all(item["available"] for item in statuses):
+                raise ValidationError({"items": statuses, "detail": "Cart contains unavailable items."})
 
-        for item in data["items"]:
-            product = get_object_or_404(Product, id=item["product_id"])
-
-            variation = None
-            if item.get("variation_id"):
-                variation = get_object_or_404(
-                    ProductVariation,
-                    id=item["variation_id"],
-                    product=product
-                )
-
-            price = product.discount_price or product.price  # ✅ ВАЖНО
-
-            OrderItem.objects.create(
-                order=order,
-                product=product,
-                variation=variation,
-                product_name=product.safe_translation_getter(
-                    "name", any_language=True
-                ),
-                product_image=product.image,
-                barcode=product.barcode,
-                quantity=item["quantity"],
-                price=price,
+            total_price = sum(
+                (products[item["product_id"]].discount_price or products[item["product_id"]].price)
+                * item["quantity"]
+                for item in data["items"]
+            )
+            order = Order.objects.create(
+                first_name=data["first_name"],
+                phone=data["phone"],
+                address=data["address"],
+                comment=data.get("comment", ""),
+                total_price=total_price,
             )
 
-        notify_admins_new_order(order)
+            for item in data["items"]:
+                product = products[item["product_id"]]
+                variation = variations.get(item.get("variation_id"))
+                price = product.discount_price or product.price
+                OrderItem.objects.create(
+                    order=order,
+                    product=product,
+                    variation=variation,
+                    product_name=product.safe_translation_getter("name", any_language=True),
+                    product_image=product.image,
+                    barcode=product.barcode,
+                    quantity=item["quantity"],
+                    price=price,
+                )
+
+            transaction.on_commit(lambda: notify_admins_new_order(order), robust=True)
 
         return Response(
             {"success": True, "order_id": order.id},

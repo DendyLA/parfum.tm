@@ -6,5 +6,11 @@
     "currency": "manat",
     "total": "Jemi",
     "checkout": "Sargyt etmek",
-    "close": "Sebedi ýap"
+    "close": "Sebedi ýap",
+    "checking": "Harytlaryň elýeterliligini barlaýarys...",
+    "checkFailed": "Elýeterliligi barlap bolmady. Gaýtadan synanyşyň",
+    "removeUnavailable": "Elýeterli däl harytlary aýyryň ýa-da sanyny azaldyň",
+    "outOfStock": "Elýeterli däl",
+    "insufficientStock": "Elýeterli sany",
+    "variationUnavailable": "Bu görnüş indi elýeterli däl"
 }

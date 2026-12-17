@@ -5,7 +5,8 @@ import Link from "next/link";
 import Image from "next/image";
 import { X, Trash2, Plus, Minus } from "lucide-react";
 import styles from './Cart.module.scss';
-import { getCart, removeFromCart, updateQuantity } from "@/lib/addToCart";
+import { getCart, removeFromCart, saveCart, updateQuantity } from "@/lib/addToCart";
+import { checkCartAvailability } from "@/lib/endpoints";
 
 import { useLocale } from "@/context/LocaleContext";
 import { useMessages } from "@/hooks/useMessages";
@@ -15,6 +16,10 @@ export default function Cart({ onClose }) {
   const messages = useMessages("cart", locale);
 
   const [cart, setCart] = useState([]);
+  const [availability, setAvailability] = useState({});
+  const [checking, setChecking] = useState(true);
+  const [checkError, setCheckError] = useState(false);
+  const [checkAttempt, setCheckAttempt] = useState(0);
   const titleId = useId();
   const dialogRef = useRef(null);
   const closeRef = useRef(null);
@@ -73,6 +78,46 @@ export default function Cart({ onClose }) {
     setCart(storedCart);
   }, [locale]);
 
+  useEffect(() => {
+    if (!cart.length) {
+      setChecking(false);
+      setAvailability({});
+      return;
+    }
+
+    let cancelled = false;
+    setChecking(true);
+    setCheckError(false);
+    checkCartAvailability(cart)
+      .then(({ items = [] }) => {
+        if (cancelled) return;
+        if (items.length !== cart.length) throw new Error("Incomplete cart availability response");
+        setAvailability(Object.fromEntries(cart.map((item, index) => [item._key, items[index]])));
+        const refreshedCart = cart.map((item, index) => {
+          const currentPrice = items[index]?.price;
+          return currentPrice !== null && currentPrice !== undefined &&
+            Number(currentPrice) !== Number(item.price)
+            ? { ...item, price: currentPrice }
+            : item;
+        });
+        if (refreshedCart.some((item, index) => item !== cart[index])) {
+          saveCart(refreshedCart);
+          setCart(refreshedCart);
+        }
+      })
+      .catch((error) => {
+        if (cancelled) return;
+        console.error("Ошибка проверки корзины:", error);
+        setCheckError(true);
+        setAvailability({});
+      })
+      .finally(() => {
+        if (!cancelled) setChecking(false);
+      });
+
+    return () => { cancelled = true; };
+  }, [cart, checkAttempt]);
+
   const handleUpdateQuantity = (item, newQty) => {
     if (newQty < 1) return;
     const updated = updateQuantity(item._key, newQty);
@@ -93,9 +138,20 @@ export default function Cart({ onClose }) {
   };
 
   const totalPrice = cart.reduce((sum, item) => {
-    const price = parseFloat(item.price) || 0;
+    const price = parseFloat(availability[item._key]?.price ?? item.price) || 0;
     return sum + price * item.quantity;
   }, 0);
+  const canCheckout = cart.length > 0 && !checking && !checkError &&
+    cart.every(item => availability[item._key]?.available === true);
+
+  const availabilityMessage = (status) => {
+    if (!status || status.available) return null;
+    if (status.reason === "insufficient_stock") {
+      return `${messages.insufficientStock}: ${status.available_quantity}`;
+    }
+    if (status.reason === "variation_unavailable") return messages.variationUnavailable;
+    return messages.outOfStock;
+  };
 
   const handleBackgroundClick = (e) => {
     if (e.target === e.currentTarget) onClose();
@@ -145,6 +201,11 @@ export default function Cart({ onClose }) {
                     <div className={styles.cart__category}>
                       {item.category?.translations?.[locale]?.name || messages.noCategory || ''}
                     </div>
+                    {availabilityMessage(availability[item._key]) && (
+                      <p className={styles.cart__unavailable} role="status">
+                        {availabilityMessage(availability[item._key])}
+                      </p>
+                    )}
                   </div>
 
                   <div className={styles.cart__count}>
@@ -159,7 +220,7 @@ export default function Cart({ onClose }) {
 
                   <div className={styles.cart__right}>
                     <div className={styles.cart__price}>
-                      <span>{item.price} {messages.currency}</span>
+                      <span>{availability[item._key]?.price ?? item.price} {messages.currency}</span>
                     </div>
                     <button
                       className={styles.cart__delete}
@@ -177,11 +238,24 @@ export default function Cart({ onClose }) {
                 {messages.total}: <strong>{totalPrice.toFixed(2)} {messages.currency}</strong>
               </div>
 
-              <Link href={`/${locale}/order`}>
-                <button className={styles.cart__submit} onClick={onClose}>
+              {checking && <p className={styles.cart__notice}>{messages.checking}</p>}
+              {checkError && (
+                <button type="button" className={styles.cart__retry} onClick={() => setCheckAttempt(value => value + 1)}>
+                  {messages.checkFailed}
+                </button>
+              )}
+              {!checking && !checkError && !canCheckout && (
+                <p className={styles.cart__notice}>{messages.removeUnavailable}</p>
+              )}
+              {canCheckout ? (
+                <Link href={`/${locale}/order`} className={styles.cart__submit} onClick={onClose}>
+                  {messages.checkout}
+                </Link>
+              ) : (
+                <button type="button" className={styles.cart__submit} disabled>
                   {messages.checkout}
                 </button>
-              </Link>
+              )}
             </div>
           </div>
         )}

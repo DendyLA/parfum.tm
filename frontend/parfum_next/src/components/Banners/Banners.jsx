@@ -76,8 +76,8 @@ export default function Banners({ slides = [] }) {
                                     src={it.image}
                                     alt={it.title || "slide"}
                                     fill
+                                    className={styles.bannerImage}
                                     style={{
-                                        objectFit: "cover",
                                         opacity: loadedImages[it.id] ? 1 : 0, // ✅
                                         transition: "opacity 0.5s ease",
                                     }}

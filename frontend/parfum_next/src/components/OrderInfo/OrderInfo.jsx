@@ -23,11 +23,22 @@ export default function OrderInfo({ onCartChange }) {
 
   const [cart, setCart] = useState([]);
 
-  // Загружаем корзину при монтировании
   useEffect(() => {
-    const currentCart = getCart();
-    setCart(currentCart);
-    onCartChange?.(currentCart);
+    const refreshCart = () => {
+      const currentCart = getCart();
+      setCart(currentCart);
+      onCartChange?.(currentCart);
+    };
+    const handleStorage = (event) => {
+      if (event.key === "cart") refreshCart();
+    };
+    refreshCart();
+    window.addEventListener("cart-updated", refreshCart);
+    window.addEventListener("storage", handleStorage);
+    return () => {
+      window.removeEventListener("cart-updated", refreshCart);
+      window.removeEventListener("storage", handleStorage);
+    };
   }, [onCartChange]);
 
   // Изменяем количество

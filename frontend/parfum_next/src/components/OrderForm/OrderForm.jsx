@@ -2,8 +2,8 @@
 
 import React, { useState } from "react";
 import styles from './OrderForm.module.scss';
-import { createOrder } from "@/lib/endpoints";
-import { getCart, clearCart } from "@/lib/addToCart";
+import { checkCartAvailability, createOrder } from "@/lib/endpoints";
+import { getCart, saveCart, clearCart } from "@/lib/addToCart";
 import Modal from "@/components/Modal/Modal";
 
 import { useLocale } from "@/context/LocaleContext";
@@ -76,6 +76,36 @@ export default function OrderForm({ onSuccess }) {
     setLoading(true);
 
     try {
+      let availability;
+      try {
+        availability = await checkCartAvailability(currentCart);
+      } catch (error) {
+        console.error("Ошибка проверки наличия:", error);
+        setErrors({ cart: t("errors.checkFailed", "Не удалось проверить наличие товаров. Повторите попытку.") });
+        return;
+      }
+
+      if (!availability.available || availability.items?.length !== currentCart.length) {
+        const unavailableNames = currentCart
+          .filter((_, index) => !availability.items?.[index]?.available)
+          .map(item => item.name || t("errors.product", "Товар"));
+        setErrors({ cart: `${t("errors.unavailable", "Нет в наличии или недостаточно товара")}: ${unavailableNames.join(", ")}` });
+        return;
+      }
+
+      const refreshedCart = currentCart.map((item, index) => {
+        const currentPrice = availability.items[index]?.price;
+        return currentPrice !== null && currentPrice !== undefined &&
+          Number(currentPrice) !== Number(item.price)
+          ? { ...item, price: currentPrice }
+          : item;
+      });
+      if (refreshedCart.some((item, index) => item !== currentCart[index])) {
+        saveCart(refreshedCart);
+        setErrors({ cart: t("errors.priceChanged", "Цены изменились. Проверьте новую сумму и повторите заказ.") });
+        return;
+      }
+
       const totalPrice = currentCart.reduce(
         (sum, item) => sum + (parseFloat(item.price) || 0) * item.quantity,
         0
@@ -109,6 +139,14 @@ export default function OrderForm({ onSuccess }) {
       onSuccess?.();
     } catch (err) {
       console.error(err);
+
+      if (Array.isArray(err.data?.items)) {
+        const names = currentCart
+          .filter((_, index) => !err.data.items[index]?.available)
+          .map(item => item.name || t("errors.product", "Товар"));
+        setErrors({ cart: `${t("errors.unavailable", "Нет в наличии или недостаточно товара")}: ${names.join(", ")}` });
+        return;
+      }
 
       setModal({
         visible: true,
