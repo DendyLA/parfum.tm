@@ -1,3 +1,5 @@
+import re
+
 from rest_framework import serializers
 from parler_rest.serializers import TranslatableModelSerializer, TranslatedFieldsField
 
@@ -187,15 +189,33 @@ class OrderItemCreateSerializer(serializers.Serializer):
 
 
 class OrderCreateSerializer(serializers.Serializer):
-    first_name = serializers.CharField()
-    phone = serializers.CharField()
-    address = serializers.CharField()          # ← ОБЯЗАТЕЛЬНО
+    first_name = serializers.CharField(max_length=100)
+    phone = serializers.CharField(max_length=30)
+    address = serializers.CharField(max_length=500)
     comment = serializers.CharField(
         required=False,
-        allow_blank=True
+        allow_blank=True,
+        max_length=1000,
     )
     total_price = serializers.DecimalField(
         max_digits=10,
         decimal_places=2
     )
-    items = OrderItemCreateSerializer(many=True, allow_empty=False)
+    items = OrderItemCreateSerializer(many=True, allow_empty=False, max_length=200)
+
+    def validate_phone(self, value):
+        if not re.fullmatch(r"[+0-9()\s-]+", value):
+            raise serializers.ValidationError("Enter a valid phone number.")
+        digits = re.sub(r"[^0-9]", "", value)
+        if not 5 <= len(digits) <= 15:
+            raise serializers.ValidationError("Enter a valid phone number.")
+        local_digits = digits[3:] if digits.startswith("993") else digits
+        if not local_digits or set(local_digits) == {"0"}:
+            raise serializers.ValidationError("Enter a valid phone number.")
+        return value
+
+    def validate(self, attrs):
+        fields = (attrs["first_name"], attrs["address"], attrs.get("comment") or "")
+        if any("pentest" in value.casefold() for value in fields):
+            raise serializers.ValidationError("Test submissions are not accepted.")
+        return attrs

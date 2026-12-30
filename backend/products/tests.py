@@ -4,9 +4,14 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from django.test import SimpleTestCase
+from django.core.cache.backends.locmem import LocMemCache
+from rest_framework.parsers import JSONParser
+from rest_framework.request import Request
 from rest_framework.test import APIRequestFactory
 
 from .views import CreateOrderView, inspect_cart_items
+from .serializers import OrderCreateSerializer
+from .throttles import OrderIPThrottle, OrderPhoneThrottle
 
 
 class CartAvailabilityTests(SimpleTestCase):
@@ -75,3 +80,55 @@ class CartAvailabilityTests(SimpleTestCase):
 
         self.assertEqual(response.status_code, 400)
         create_order.assert_not_called()
+
+
+class OrderAbuseProtectionTests(SimpleTestCase):
+    def payload(self, **changes):
+        return {
+            "first_name": "Azat",
+            "phone": "+99363129586",
+            "address": "Ashgabat, street 1",
+            "total_price": "20.00",
+            "items": [{"product_id": 1, "quantity": 1}],
+            **changes,
+        }
+
+    def test_valid_customer_order_still_passes_validation(self):
+        self.assertTrue(OrderCreateSerializer(data=self.payload()).is_valid())
+
+    def test_fake_phone_and_pentest_markers_are_rejected_before_order_creation(self):
+        for changes in (
+            {"phone": "+99300000000"},
+            {"phone": "+٩٩٣٦٣١٢٩٥٨٦"},
+            {"first_name": "SECURITY_TEST_PENTEST"},
+            {"address": "TEST_ADDRESS_PENTEST"},
+            {"comment": "pentest proof total price check"},
+        ):
+            with self.subTest(changes=changes):
+                request = APIRequestFactory().post("/orders/create/", self.payload(**changes), format="json")
+                with patch("products.views.Order.objects.create") as create_order:
+                    response = CreateOrderView.as_view()(request)
+                self.assertEqual(response.status_code, 400)
+                create_order.assert_not_called()
+
+    def test_ip_throttle_ignores_client_supplied_forwarded_for(self):
+        request = Request(APIRequestFactory().post("/orders/create/", {}, format="json"))
+        request.META["HTTP_X_REAL_IP"] = "198.51.100.20"
+        request.META["HTTP_X_FORWARDED_FOR"] = "203.0.113.5"
+        key = OrderIPThrottle().get_cache_key(request, None)
+        self.assertIn("198.51.100.20", key)
+        self.assertNotIn("203.0.113.5", key)
+
+    def test_phone_throttle_normalizes_formats_and_limits_repeats(self):
+        throttle = OrderPhoneThrottle()
+        throttle.cache = LocMemCache("test-order-phone-throttle", {})
+        international = Request(APIRequestFactory().post(
+            "/orders/create/", {"phone": "+993 63 12 95 86"}, format="json"
+        ), parsers=[JSONParser()])
+        national = Request(APIRequestFactory().post(
+            "/orders/create/", {"phone": "8 63129586"}, format="json"
+        ), parsers=[JSONParser()])
+        self.assertEqual(throttle.get_cache_key(international, None), throttle.get_cache_key(national, None))
+        for _ in range(5):
+            self.assertTrue(throttle.allow_request(international, None))
+        self.assertFalse(throttle.allow_request(national, None))

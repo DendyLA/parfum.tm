@@ -28,6 +28,7 @@ from .serializers import CategorySerializer, ProductSerializer, PromotionSeriali
 from .permissions import IsWarehouseUser
 from .services.admin_notifications import notify_admins_new_order
 from .services.expo_push import send_promotion_push
+from .throttles import OrderIPThrottle, OrderPhoneThrottle
 
 
 class CategoryViewSet(ReadOnlyModelViewSet):
@@ -1149,6 +1150,7 @@ class CartAvailabilityView(APIView):
 class CreateOrderView(GenericAPIView):
     permission_classes = [AllowAny]
     serializer_class = OrderCreateSerializer
+    throttle_classes = [OrderIPThrottle, OrderPhoneThrottle]
 
     def post(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)
